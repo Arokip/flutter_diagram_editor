@@ -3,6 +3,12 @@ description: A Flutter library for building interactive diagram editors with typ
 version: 1.0.0
 homepage: https://arokip.github.io/fdl_demo_app
 repository: https://github.com/Arokip/flutter_diagram_editor
+issue_tracker: https://github.com/Arokip/flutter_diagram_editor/issues
+topics:
+  - diagram
+  - editor
+  - canvas
+  - widgets
 
 environment:
   sdk: ">=3.5.0 <4.0.0"

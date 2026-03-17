@@ -171,8 +171,6 @@ The central class managing all diagram state.
 
 ## Migration from v0.x
 
-See the full [Migration Prompt](MIGRATION_PROMPT.md) for a detailed mapping of every old API surface to its new equivalent, including complete before/after examples.
-
 Key changes:
 - `PolicySet` with mixins -> `DiagramEditor` with callbacks
 - `canvasWriter.model.addComponent(...)` -> `controller.addComponent(...)`

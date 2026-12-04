@@ -135,6 +135,6 @@ For coordinate conventions, command grouping and autosave, see the [integration 
 
 The package requires Flutter 3.41.9 or later and Dart 3.11 or later. Run `flutter pub get`, `flutter analyze`, `flutter test`, and `flutter pub publish --dry-run` from the package root. The [gallery repository](https://github.com/Arokip/fdl_demo_app) contains the platform projects for testing on a phone, desktop or browser. Maintainers can publish the verified package with `flutter pub publish`.
 
-CI also compiles the documentation snippets with `dart run tool/check_docs.dart` and runs the [pub.dev package analyzer](https://pub.dev/packages/pana). To reproduce the score with the same analyzer, run `dart pub global activate pana 0.23.19` followed by `dart pub global run pana:pana --exit-code-threshold 0 .` using the Flutter SDK from the latest CI job. The public score updates after publication.
+CI also compiles the documentation snippets with `dart run tool/check_docs.dart` and runs the [pub.dev package analyzer](https://pub.dev/packages/pana). Install the WebP command-line tools (`webp` on Ubuntu or Homebrew) so the analyzer can process the gallery screenshots. To reproduce the score with the same analyzer, run `dart pub global activate pana 0.23.19` followed by `dart pub global run pana:pana --exit-code-threshold 0 .` using the Flutter SDK from the latest CI job. The public score updates after publication.
 
 Licensed under the [MIT license](LICENSE).

@@ -27,6 +27,8 @@ jobs:
       - name: Check pub points on the scoring SDK
         if: matrix.flutter == '3.50.1'
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y webp
           dart pub global activate pana 0.23.19
           dart pub global run pana:pana --flutter-sdk "$FLUTTER_ROOT" --json --exit-code-threshold 0 . > "$RUNNER_TEMP/pub-points.json"
           jq .scores "$RUNNER_TEMP/pub-points.json"

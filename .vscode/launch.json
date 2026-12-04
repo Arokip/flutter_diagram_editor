@@ -8,7 +8,9 @@
             "name": "Example",
             "request": "launch",
             "type": "dart",
-            "program": "example/main.dart",
+            "cwd": "${workspaceFolder}/example",
+            "program": "${workspaceFolder}/example/lib/main.dart",
+            "deviceId": "chrome",
         },
     ]
 }

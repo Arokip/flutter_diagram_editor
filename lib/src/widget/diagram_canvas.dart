@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
+import 'package:diagram_editor/src/widget/canvas_gesture_semantics.dart';
 import 'package:diagram_editor/src/widget/component_widget.dart';
 import 'package:diagram_editor/src/widget/diagram_port_handle.dart';
 import 'package:diagram_editor/src/widget/link_widget.dart';
@@ -177,7 +178,7 @@ class DiagramCanvas<C, L> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
+    final canvas = RepaintBoundary(
       key: repaintKey,
       child: AbsorbPointer(
         absorbing: controller.shouldAbsorbPointer,
@@ -238,6 +239,7 @@ class DiagramCanvas<C, L> extends StatelessWidget {
         ),
       ),
     );
+    return withCanvasGestureSemantics(canvas);
   }
 
   Widget _buildStack(

@@ -1,5 +1,7 @@
 # 2.0.0
 
+Requires Flutter 3.41.9 or later and Dart 3.11 or later. This major release changes the editing API and writes version 2 documents. See the [migration guide](MIGRATION.md) for 1.x and 0.2.x applications and saved diagrams.
+
 - Port widgets scale with their nodes throughout pinch gestures. Input rings reveal the arrow tip at the anchor, and high-resolution scroll zoom follows the actual pointer delta.
 - Added draggable outboard ports, curved connectors, rounded bends, style controls, and a shared geometry for arrows, labels and pointer hits.
 - Added self-contained subgraph export, corrected nested selection commands and bounded grid rendering at extreme zoom levels.
@@ -7,7 +9,8 @@
 - Added named ports, connection validation, stable link IDs, right-angle routing, alignment guides and a pluggable layout API.
 - Added versioned JSON, validated replacement and merge imports, and loading of saved 0.2.3 and 1.0 diagrams.
 - Made geometry updates, hierarchy changes and document notifications consistent. Widget identity now follows node IDs.
-- Updated the working example, gallery and SDK requirements. See [migration instructions](MIGRATION.md).
+- Fixed pointer targeting on the web with accessibility enabled. Canvas taps, links and bends use their diagram geometry.
+- Added a runnable browser example and a gallery of twelve interactive diagrams.
 
 # 1.0.0
 

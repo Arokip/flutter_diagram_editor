@@ -2,13 +2,25 @@
 
 Build interactive diagram editors with Flutter widgets as nodes. Connect nodes or named ports, edit link bends, and share a typed document between independent views. The package works offline and lets the host application own storage, UI and connection rules.
 
-[Try the gallery](https://arokip.github.io/fdl_demo_app/) · [Gallery source](https://github.com/Arokip/fdl_demo_app) · [API reference](https://pub.dev/documentation/diagram_editor/latest/) · [Migration guide](MIGRATION.md) · [Extending the editor](doc/design.md)
+[Try the gallery](https://arokip.github.io/fdl_demo_app/) · [Gallery source](https://github.com/Arokip/fdl_demo_app) · [Published API reference](https://pub.dev/documentation/diagram_editor/latest/) · [Migration guide](MIGRATION.md) · [Extending the editor](doc/design.md)
 
 <img src="https://raw.githubusercontent.com/Arokip/flutter_diagram_editor/master/doc/images/workflow.png" alt="Publication workflow with six stages, edge-centered ports and editable curved connections" width="900">
 
+## Run the included example
+
+From a checkout of this repository, run the workflow with Flutter 3.41.9 or later.
+
+```sh
+cd example
+flutter pub get
+flutter run -d chrome
+```
+
+Tap empty space to add a step. Drag a right port onto a left port to connect two steps. Select a step to delete it, then use Undo. Save takes a JSON snapshot in memory for the current session. [Example source](example/lib/main.dart) · [Twelve live examples](https://arokip.github.io/fdl_demo_app/)
+
 ## Start with two nodes
 
-Add `diagram_editor` with `flutter pub add diagram_editor`. Place the editor inside a bounded widget such as a Scaffold body, Expanded or SizedBox. Create the controller in State so the diagram survives parent rebuilds.
+For an application using the published 2.x API, run `flutter pub add 'diagram_editor:^2.0.0'`. Place the editor inside a bounded widget such as a Scaffold body, Expanded or SizedBox. Create the controller in State so the diagram survives parent rebuilds.
 
 ```dart
 import 'package:diagram_editor/diagram_editor.dart';
@@ -50,7 +62,7 @@ class _FlowState extends State<Flow> {
 }
 ```
 
-Drag a node, pan empty space, pinch or scroll to zoom. Long-press a link and drag to add a bend. Custom node gestures can override built-in dragging. A node body can contain text fields, controls or custom painting. See the [complete workflow example](example/main.dart) for editing, history and persistence.
+Drag a node, pan empty space, pinch or scroll to zoom. Long-press a link and drag to add a bend. Custom node gestures can override built-in dragging. A node body can contain text fields, controls or custom painting.
 
 ## Choose the features your application needs
 
@@ -58,7 +70,7 @@ Drag a node, pan empty space, pinch or scroll to zoom. Long-press a link and dra
 | --- | --- |
 | Typed application data | `DiagramController<C, L>`, `ComponentData<C>`, `LinkData<L>`, `setComponentData`, `setLinkData` |
 | Connection rules | Named `ports`, `connectionValidator`, `canConnect`, explicit edge IDs |
-| Shape-aware edges | `LinkAttachment` or custom endpoint aligner, `LinkStyle`, `LinkRouting.orthogonal`, manual joints |
+| Shape-aware edges | `LinkAttachment` or a custom endpoint aligner, `LinkStyle`, direct, orthogonal or smooth routing, editable joints |
 | Containers | `setComponentParent`, `moveComponentWithChildren`, `removeComponentWithChildren`, z-order controls |
 | Selection and history | Pass a `DiagramEditing(controller)` to `DiagramEditor(editing: ...)`. Use its selected IDs to style nodes. |
 | Keyboard editing | Wrap the editor in `DiagramShortcuts(editing: ..., child: ...)` for delete, select all, arrows, local copy/paste and undo/redo. |
@@ -90,7 +102,9 @@ diagram
   );
 ```
 
-Set `showPorts: true` for standard handles or provide `portBuilder` for your own controls. Anchors may extend beyond the node bounds, for example `Alignment(1.12, 0)`. The port layer handles painting and pointer input outside the node, including when an edge is stacked above it. Within the builder, `DiagramPortHandle` inherits the node, port and controller. Use `canStart` and `canAccept` to distinguish inputs from outputs. Use `canConnect` to highlight valid targets. Orthogonal routing creates right-angle segments between editable anchors. Set `LinkStyle.cornerRadius` to round corners. Choose `LinkRouting.smooth` for a cubic connector through editable joints. Set `arrowType` and `backArrowType` independently. Position labels along the displayed path with `link.pointAt(0.5)`. An application can supply bend points for obstacle-aware routing. See the [port guide](doc/ports.md) and [connector guide](doc/connectors.md).
+Set `showPorts: true` to display standard handles. For a custom widget, use `portBuilder`. A `DiagramPortHandle` inside that builder inherits its node, port name and controller. The glyph scales with its node throughout zoom. Use `canStart` and `canAccept` to distinguish inputs from outputs. [Port positioning and touch targets](doc/ports.md)
+
+Choose `LinkRouting.direct` for straight segments, `LinkRouting.orthogonal` for right angles, or `LinkRouting.smooth` for a curve through editable waypoints. Set `cornerRadius` to round a bend, `arrowType` for the target marker and `backArrowType` for the source. Position a label with `link.pointAt(0.5)`. [Connector styling and editing](doc/connectors.md)
 
 ### Save, restore and observe changes
 
@@ -133,7 +147,7 @@ For coordinate conventions, command grouping and autosave, see the [integration 
 
 ## Develop and publish
 
-The package requires Flutter 3.41.9 or later and Dart 3.11 or later. Run `flutter pub get`, `flutter analyze`, `flutter test`, and `flutter pub publish --dry-run` from the package root. The [gallery repository](https://github.com/Arokip/fdl_demo_app) contains the platform projects for testing on a phone, desktop or browser. Maintainers can publish the verified package with `flutter pub publish`.
+The package requires Flutter 3.41.9 or later and Dart 3.11 or later. Run `flutter pub get`, `flutter analyze`, `flutter test`, and `flutter pub publish --dry-run` from the package root. From `example/`, run `flutter test` and `flutter build web --release` to verify the app distributed with the package. The [gallery repository](https://github.com/Arokip/fdl_demo_app) contains the platform projects for testing on a phone, desktop or browser. Maintainers can publish the verified package with `flutter pub publish`.
 
 CI also compiles the documentation snippets with `dart run tool/check_docs.dart` and runs the [pub.dev package analyzer](https://pub.dev/packages/pana). Install the WebP command-line tools (`webp` on Ubuntu or Homebrew) so the analyzer can process the gallery screenshots. To reproduce the score with the same analyzer, run `dart pub global activate pana 0.23.19` followed by `dart pub global run pana:pana --exit-code-threshold 0 .` using the Flutter SDK from the latest CI job. The public score updates after publication.
 

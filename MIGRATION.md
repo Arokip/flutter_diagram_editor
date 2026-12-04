@@ -37,4 +37,4 @@ A failed replacement preserves the previous document. Handle `FormatException` t
 4. Type application payloads with `<C, L>`. Provide a codec for each payload and apply the data migration above. Capture document edits with `documentChanges`.
 5. Replace shared-model editor contexts with `DiagramController.viewOf` for minimaps or alternate views. Test mouse, touch and keyboard input independently, including interactive controls inside your nodes.
 
-The [complete example](example/main.dart) starts with two connected steps and lets you add, drag, select, undo, save and restore them. The [gallery](https://arokip.github.io/fdl_demo_app/) includes larger integrations.
+The [complete example](example/lib/main.dart) starts with two connected steps and lets you add, drag, select, undo, save and restore them. The [gallery](https://arokip.github.io/fdl_demo_app/) includes larger integrations.

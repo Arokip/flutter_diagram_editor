@@ -210,7 +210,8 @@ class ComponentData<C> with ChangeNotifier {
 
   /// Translates this node by [offset] in diagram units.
   void move(Offset offset) => position += offset;
-  // Maintains the method form used by existing editors.
+
+  /// Sets the top-left position in diagram coordinates.
   // ignore: use_setters_to_change_properties
   void setPosition(Offset position) => this.position = position;
 
@@ -223,7 +224,7 @@ class ComponentData<C> with ChangeNotifier {
     );
   }
 
-  // Maintains the method form used by existing editors.
+  /// Sets the dimensions in diagram units, subject to [minSize].
   // ignore: use_setters_to_change_properties
   void setSize(Size size) => this.size = size;
 
@@ -238,7 +239,9 @@ class ComponentData<C> with ChangeNotifier {
   /// Removes a link reference on a detached node.
   void removeConnection(String linkId) =>
       _detachedIndex.removeConnection(linkId);
-  // Retains the 1.x standalone parent helper.
+
+  /// Records a parent on a detached node. To move an attached node into a
+  /// group, change its parent through the owning controller.
   // ignore: use_setters_to_change_properties
   void setParent(String parentId) => _detachedIndex.parentId = parentId;
 

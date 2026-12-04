@@ -155,8 +155,13 @@ class DiagramEditor<C, L> extends StatefulWidget {
 
   // ---- Canvas callbacks ----
 
+  /// Handles a tap on the background. With an editing session, the default
+  /// action clears the selection.
   final VoidCallback? onCanvasTap;
   final void Function(TapDownDetails details)? onCanvasTapDown;
+
+  /// Receives the canvas-local tap position. Convert it with
+  /// [DiagramController.viewportToDiagram] to place a node at the pointer.
   final void Function(TapUpDetails details)? onCanvasTapUp;
   final VoidCallback? onCanvasLongPress;
   final void Function(LongPressStartDetails details)? onCanvasLongPressStart;
@@ -165,12 +170,22 @@ class DiagramEditor<C, L> extends StatefulWidget {
   final void Function(LongPressEndDetails details)? onCanvasLongPressEnd;
   final VoidCallback? onCanvasLongPressUp;
   final void Function(ScaleStartDetails details)? onCanvasScaleStart;
+
+  /// Receives pan or pinch updates after the built-in camera preview, when
+  /// enabled. The committed viewport changes when the gesture ends.
   final void Function(ScaleUpdateDetails details)? onCanvasScaleUpdate;
+
+  /// Runs at the end of the gesture, after the built-in camera commit.
   final void Function(ScaleEndDetails details)? onCanvasScaleEnd;
+
+  /// Observes wheel and trackpad signals. Disable [enableDefaultPanZoom]
+  /// to implement your own navigation in this callback.
   final void Function(PointerSignalEvent event)? onCanvasPointerSignal;
 
   // ---- Component callbacks ----
 
+  /// Handles a tap on the node with this ID. Supplying this callback replaces
+  /// tap-to-select. Call the editing session to update selection yourself.
   final void Function(String id)? onComponentTap;
   final void Function(String id, TapDownDetails details)? onComponentTapDown;
   final void Function(String id, TapUpDetails details)? onComponentTapUp;
@@ -184,6 +199,9 @@ class DiagramEditor<C, L> extends StatefulWidget {
   final void Function(String id)? onComponentLongPressUp;
   final void Function(String id, ScaleStartDetails details)?
   onComponentScaleStart;
+
+  /// Handles custom node drags. Supplying a component scale handler takes
+  /// ownership of the drag, including any selection or history transaction.
   final void Function(String id, ScaleUpdateDetails details)?
   onComponentScaleUpdate;
   final void Function(String id, ScaleEndDetails details)? onComponentScaleEnd;
@@ -194,6 +212,9 @@ class DiagramEditor<C, L> extends StatefulWidget {
 
   final void Function(String id)? onLinkTap;
   final void Function(String id, TapDownDetails details)? onLinkTapDown;
+
+  /// Observes release on a link. With [enableDefaultLinkControl], the default
+  /// link action runs before this callback.
   final void Function(String id, TapUpDetails details)? onLinkTapUp;
   final void Function(String id)? onLinkLongPress;
   final void Function(String id, LongPressStartDetails details)?
@@ -211,6 +232,9 @@ class DiagramEditor<C, L> extends StatefulWidget {
   // ---- Joint callbacks ----
 
   final void Function(int index, String linkId)? onLinkJointTap;
+
+  /// Observes a long press on a bend. With [enableDefaultJointControl], the
+  /// editor removes the bend before calling this handler.
   final void Function(int index, String linkId)? onLinkJointLongPress;
   final void Function(int index, String linkId, LongPressStartDetails details)?
   onLinkJointLongPressStart;

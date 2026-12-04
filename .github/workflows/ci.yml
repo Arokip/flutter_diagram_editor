@@ -22,6 +22,15 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib example test tool
       - run: flutter analyze
       - run: flutter test
+      - name: Check diagram hit testing with browser accessibility enabled
+        if: matrix.flutter == '3.50.1'
+        run: flutter test --platform chrome test/src/widget/canvas_semantics_test.dart
+      - name: Test the packaged workflow example
+        working-directory: example
+        run: |
+          flutter pub get
+          flutter test
+          flutter build web --release --no-web-resources-cdn
       - run: dart run tool/check_docs.dart
       - run: flutter pub publish --dry-run
       - name: Check pub points on the scoring SDK

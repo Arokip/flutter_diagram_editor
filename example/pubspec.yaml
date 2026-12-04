@@ -1,0 +1,21 @@
+name: diagram_editor_example
+description: A runnable Flutter workflow with named ports, history and JSON snapshots.
+publish_to: none
+
+environment:
+  sdk: ">=3.11.0 <4.0.0"
+  flutter: ">=3.41.9"
+
+dependencies:
+  diagram_editor:
+    path: ..
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^7.0.0
+
+flutter:
+  uses-material-design: true

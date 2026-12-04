@@ -1,7 +1,10 @@
-/// A Flutter library for building interactive diagram editors.
+/// Interactive graph editing with Flutter widgets as nodes.
 ///
-/// Provides a DiagramEditor widget and DiagramController for managing
-/// components, links, pan/zoom, serialization, and more.
+/// Own a `DiagramController` for the lifetime of a document, add nodes with
+/// `ComponentData`, and supply their widgets through `DiagramEditor`.
+/// Use `DiagramPortHandle` to connect named anchors and `LinkStyle` to
+/// customize the resulting edges. Add `DiagramEditing` for selection,
+/// clipboard and undo, or `DiagramMinimap` for an overview.
 library;
 
 export 'src/codec/json_codec.dart';

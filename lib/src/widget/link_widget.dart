@@ -2,6 +2,7 @@ import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:diagram_editor/src/painter/link_joint_painter.dart';
 import 'package:diagram_editor/src/painter/link_painter.dart';
+import 'package:diagram_editor/src/widget/canvas_gesture_semantics.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
@@ -99,7 +100,7 @@ class LinkWidget<C, L> extends StatelessWidget {
     final scale = controller.canvasScale;
     final pos = controller.canvasPosition;
 
-    return Listener(
+    final link = Listener(
       onPointerDown: onLinkPointerDown == null
           ? null
           : (event) => onLinkPointerDown!(linkData.id, event.localPosition),
@@ -160,6 +161,7 @@ class LinkWidget<C, L> extends StatelessWidget {
         ),
       ),
     );
+    return withCanvasGestureSemantics(link);
   }
 
   List<Widget> _buildJoints(BuildContext context, double scale) {
@@ -194,22 +196,24 @@ class LinkWidget<C, L> extends StatelessWidget {
       return Visibility(
         key: ObjectKey(token),
         visible: linkData.areJointsVisible,
-        child: GestureDetector(
-          onTap: invoke(onLinkJointTap),
-          onLongPress: invoke(onLinkJointLongPress),
-          onLongPressStart: invokeWith(onLinkJointLongPressStart),
-          onLongPressMoveUpdate: invokeWith(onLinkJointLongPressMoveUpdate),
-          onLongPressEnd: invokeWith(onLinkJointLongPressEnd),
-          onLongPressUp: invoke(onLinkJointLongPressUp),
-          onScaleStart: invokeWith(onLinkJointScaleStart),
-          onScaleUpdate: invokeWith(onLinkJointScaleUpdate),
-          onScaleEnd: invokeWith(onLinkJointScaleEnd),
-          child: CustomPaint(
-            painter: LinkJointPainter(
-              location: controller.toCanvasCoordinates(jointPoint),
-              radius: 5,
-              scale: scale,
-              color: linkData.linkStyle.color,
+        child: withCanvasGestureSemantics(
+          GestureDetector(
+            onTap: invoke(onLinkJointTap),
+            onLongPress: invoke(onLinkJointLongPress),
+            onLongPressStart: invokeWith(onLinkJointLongPressStart),
+            onLongPressMoveUpdate: invokeWith(onLinkJointLongPressMoveUpdate),
+            onLongPressEnd: invokeWith(onLinkJointLongPressEnd),
+            onLongPressUp: invoke(onLinkJointLongPressUp),
+            onScaleStart: invokeWith(onLinkJointScaleStart),
+            onScaleUpdate: invokeWith(onLinkJointScaleUpdate),
+            onScaleEnd: invokeWith(onLinkJointScaleEnd),
+            child: CustomPaint(
+              painter: LinkJointPainter(
+                location: controller.toCanvasCoordinates(jointPoint),
+                radius: 5,
+                scale: scale,
+                color: linkData.linkStyle.color,
+              ),
             ),
           ),
         ),

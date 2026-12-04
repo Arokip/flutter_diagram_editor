@@ -34,12 +34,12 @@ extension DefaultCanvasBehaviors<C, L> on DiagramController<C, L> {
   /// Commits the final preview to this view and rebuilds the scene once.
   void handleCanvasScaleEnd(ScaleEndDetails details) {
     if (transformPosition == Offset.zero && transformScale == 1) return;
-    setCanvasPosition(basePosition * transformScale + transformPosition);
-    canvasScale = baseScale * transformScale;
+    final position = basePosition * transformScale + transformPosition;
+    final scale = baseScale * transformScale;
     transformScale = 1;
     transformPosition = Offset.zero;
     viewportTransform.value = Matrix4.identity();
-    updateCanvas();
+    setViewport(position: position, scale: scale);
   }
 
   /// Zooms about the pointer location for vertical mouse-wheel scrolling.
@@ -55,9 +55,10 @@ extension DefaultCanvasBehaviors<C, L> on DiagramController<C, L> {
     final scale = keepScaleInBounds(factor, canvasScale);
     if (scale == 1) return;
     final focalPoint = event.localPosition - canvasPosition;
-    zoomCanvas(scale);
-    panCanvas(focalPoint * (1 - scale));
-    updateCanvas();
+    setViewport(
+      position: canvasPosition + focalPoint * (1 - scale),
+      scale: canvasScale * scale,
+    );
   }
 
   /// Clamps [scale] so that the result stays within min/max bounds.

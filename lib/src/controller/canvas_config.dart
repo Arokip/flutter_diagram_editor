@@ -22,6 +22,29 @@ class CanvasConfig {
          'mouseScrollSpeed must be between 0 and 1 (exclusive)',
        );
 
+  /// Validates zoom bounds and the starting viewport in release builds.
+  void validate() {
+    if (!minScale.isFinite ||
+        !maxScale.isFinite ||
+        minScale <= 0 ||
+        maxScale <= minScale ||
+        !initialScale.isFinite ||
+        initialScale < minScale ||
+        initialScale > maxScale) {
+      throw ArgumentError(
+        'Expected finite positive scale bounds containing initialScale',
+      );
+    }
+    if (!initialPosition.isFinite) {
+      throw ArgumentError.value(initialPosition, 'initialPosition');
+    }
+    if (!mouseScrollSpeed.isFinite ||
+        mouseScrollSpeed <= 0 ||
+        mouseScrollSpeed >= 1) {
+      throw ArgumentError.value(mouseScrollSpeed, 'mouseScrollSpeed');
+    }
+  }
+
   /// Initial canvas scale. Defaults to 1.0.
   final double initialScale;
 

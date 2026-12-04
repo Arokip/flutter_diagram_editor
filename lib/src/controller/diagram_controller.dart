@@ -47,7 +47,7 @@ class DiagramController<C, L> with ChangeNotifier {
          linkEndpointAligner ?? LinkAttachment.rectangular(),
        ),
        _position = canvasConfig.initialPosition,
-       canvasScale = canvasConfig.initialScale,
+       _scale = canvasConfig.initialScale,
        _canvasColor = canvasConfig.backgroundColor {
     _attach();
   }
@@ -58,12 +58,13 @@ class DiagramController<C, L> with ChangeNotifier {
     this.canvasConfig = const CanvasConfig(),
   }) : _document = other._document,
        _position = canvasConfig.initialPosition,
-       canvasScale = canvasConfig.initialScale,
+       _scale = canvasConfig.initialScale,
        _canvasColor = canvasConfig.backgroundColor {
     _attach();
   }
 
   void _attach() {
+    canvasConfig.validate();
     _document.views++;
     _document.structure.addListener(notifyListeners);
   }
@@ -88,7 +89,10 @@ class DiagramController<C, L> with ChangeNotifier {
   Offset _position;
 
   /// Current canvas scale (zoom level).
-  double canvasScale;
+  double get canvasScale => _scale;
+  double _scale;
+  set canvasScale(double value) =>
+      setViewport(position: _position, scale: value);
 
   Color _canvasColor;
   final GlobalKey _canvasGlobalKey = GlobalKey();
@@ -163,30 +167,37 @@ class DiagramController<C, L> with ChangeNotifier {
   // Canvas state — write
   // ===========================================================================
 
-  /// Sets the canvas position to [position].
-  // ignore: use_setters_to_change_properties
-  void setCanvasPosition(Offset position) {
-    _position = position;
-  }
-
-  /// Pans the canvas by [offset].
-  void panCanvas(Offset offset) {
-    _position += offset;
-  }
-
-  /// Multiplies the canvas scale by [factor].
-  void zoomCanvas(double factor) {
-    if (factor.isFinite && factor > 0) {
-      canvasScale = (canvasScale * factor).clamp(minScale, maxScale);
+  /// Commits pan and scale together and notifies this view once. Positive
+  /// scales are clamped to the configured zoom range.
+  void setViewport({required Offset position, required double scale}) {
+    if (!position.isFinite) throw ArgumentError.value(position, 'position');
+    if (!scale.isFinite || scale <= 0) {
+      throw ArgumentError.value(scale, 'scale');
     }
-  }
-
-  /// Resets canvas position to origin and scale to 1.0.
-  void resetCanvasView() {
-    _position = Offset.zero;
-    canvasScale = 1;
+    final bounded = scale.clamp(minScale, maxScale);
+    if (_position == position && _scale == bounded) return;
+    _position = position;
+    _scale = bounded;
     notifyListeners();
   }
+
+  /// Sets the editor-local pan offset and updates mounted views.
+  void setCanvasPosition(Offset position) =>
+      setViewport(position: position, scale: canvasScale);
+
+  /// Pans the canvas by [offset] in viewport pixels.
+  void panCanvas(Offset offset) => setCanvasPosition(_position + offset);
+
+  /// Multiplies the scale by a positive finite [factor] within the zoom range.
+  void zoomCanvas(double factor) {
+    if (!factor.isFinite || factor <= 0) {
+      throw ArgumentError.value(factor, 'factor');
+    }
+    canvasScale = (canvasScale * factor).clamp(minScale, maxScale);
+  }
+
+  /// Resets pan to the origin and uses the configured zoom nearest to 1.
+  void resetCanvasView() => setViewport(position: Offset.zero, scale: 1);
 
   /// Sets the canvas background color.
   set canvasColor(Color color) {
@@ -232,11 +243,13 @@ class DiagramController<C, L> with ChangeNotifier {
         extent = extent.expandToInclude(Rect.fromPoints(point, point));
       }
     }
-    canvasScale = math
+    final scale = math
         .min(width / extent.width, height / extent.height)
         .clamp(minScale, maxScale);
-    _position = viewportSize.center(Offset.zero) - extent.center * canvasScale;
-    updateCanvas();
+    setViewport(
+      position: viewportSize.center(Offset.zero) - extent.center * scale,
+      scale: scale,
+    );
   }
 
   /// Notifies listeners of canvas state changes.

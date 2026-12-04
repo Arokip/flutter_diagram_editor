@@ -1,8 +1,8 @@
 import 'package:diagram_editor/diagram_editor.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 // Material is bundled with the minimum supported Flutter SDK.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -12,48 +12,68 @@ void main() {
     ..addComponent(ComponentData(id: 'a', position: const Offset(50, 50)))
     ..addComponent(ComponentData(id: 'b', position: const Offset(250, 50)));
 
-  testWidgets('viewport setters immediately update a mounted editor', (tester) async {
+  testWidgets('viewport setters immediately update a mounted editor', (
+    tester,
+  ) async {
     final c = scene();
-    await tester.pumpWidget(host(DiagramEditor(
-      controller:c, componentBuilder: (_,node) => Text(node.id),
-    )));
-    c.setCanvasPosition(const Offset(10,30));
+    await tester.pumpWidget(
+      host(
+        DiagramEditor(
+          controller: c,
+          componentBuilder: (_, node) => Text(node.id),
+        ),
+      ),
+    );
+    c.setCanvasPosition(const Offset(10, 30));
     await tester.pump();
-    expect(tester.getTopLeft(find.text('a')),const Offset(60,80));
+    expect(tester.getTopLeft(find.text('a')), const Offset(60, 80));
     c.zoomCanvas(2);
     await tester.pump();
-    expect(tester.getTopLeft(find.text('a')),const Offset(110,130));
-    c.panCanvas(const Offset(5,-5));
+    expect(tester.getTopLeft(find.text('a')), const Offset(110, 130));
+    c.panCanvas(const Offset(5, -5));
     await tester.pump();
-    expect(tester.getTopLeft(find.text('a')),const Offset(115,125));
+    expect(tester.getTopLeft(find.text('a')), const Offset(115, 125));
     c.canvasScale = 1;
     await tester.pump();
-    expect(tester.getTopLeft(find.text('a')),const Offset(65,75));
+    expect(tester.getTopLeft(find.text('a')), const Offset(65, 75));
   });
 
   test('viewport and gesture commits publish one coherent local change', () {
     final c = scene();
-    final events = <(Offset,double)>[];
+    final events = <(Offset, double)>[];
     var documents = 0;
     c.documentChanges.addListener(() => documents++);
-    c.addListener(() => events.add((c.canvasPosition,c.canvasScale)));
-    c.setViewport(position:const Offset(10,5),scale:2);
-    expect(events,[(const Offset(10,5),2)]);
-    c.setViewport(position:const Offset(10,5),scale:2);
-    for(final invalid in [0.0,-1.0,double.nan,double.infinity]) {
-      expect(() => c.canvasScale = invalid,throwsArgumentError);
-    }
-    expect(() => c.setViewport(position:Offset.infinite,scale:4),throwsArgumentError);
-    expect(events,hasLength(1));
-    c.handleCanvasPointerSignal(const PointerScrollEvent(position:Offset(120,20),scrollDelta:Offset(0,-1)));
-    expect(events,hasLength(2));
     c
-      ..handleCanvasScaleStart(ScaleStartDetails(localFocalPoint:const Offset(50,50)))
-      ..handleCanvasScaleUpdate(ScaleUpdateDetails(localFocalPoint:const Offset(60,60),scale:1.2))
+      ..addListener(() => events.add((c.canvasPosition, c.canvasScale)))
+      ..setViewport(position: const Offset(10, 5), scale: 2);
+    expect(events, [(const Offset(10, 5), 2)]);
+    c.setViewport(position: const Offset(10, 5), scale: 2);
+    for (final invalid in [0.0, -1.0, double.nan, double.infinity]) {
+      expect(() => c.canvasScale = invalid, throwsArgumentError);
+    }
+    expect(
+      () => c.setViewport(position: Offset.infinite, scale: 4),
+      throwsArgumentError,
+    );
+    expect(events, hasLength(1));
+    c.handleCanvasPointerSignal(
+      const PointerScrollEvent(
+        position: Offset(120, 20),
+        scrollDelta: Offset(0, -1),
+      ),
+    );
+    expect(events, hasLength(2));
+    c
+      ..handleCanvasScaleStart(
+        ScaleStartDetails(localFocalPoint: const Offset(50, 50)),
+      )
+      ..handleCanvasScaleUpdate(
+        ScaleUpdateDetails(localFocalPoint: const Offset(60, 60), scale: 1.2),
+      )
       ..handleCanvasScaleEnd(ScaleEndDetails());
-    expect(events,hasLength(3));
-    expect(events.last,(c.canvasPosition,c.canvasScale));
-    expect(documents,0);
+    expect(events, hasLength(3));
+    expect(events.last, (c.canvasPosition, c.canvasScale));
+    expect(documents, 0);
   });
 
   testWidgets(
@@ -243,6 +263,63 @@ void main() {
     expect(editing.selectedIds, {'a'});
     await tester.tapAt(const Offset(400, 200));
     expect(editing.selectedIds, isEmpty);
+  });
+
+  testWidgets('releasing a culled drag keeps node movement undoable', (
+    tester,
+  ) async {
+    final c = scene();
+    final editing = DiagramEditing(c);
+    await tester.pumpWidget(
+      host(
+        DiagramEditor(
+          controller: c,
+          editing: editing,
+          cullOffscreen: true,
+          cullMargin: 0,
+          componentBuilder: (_, node) => Text(node.id),
+        ),
+      ),
+    );
+    final gesture = await tester.startGesture(const Offset(80, 80));
+    await gesture.moveBy(const Offset(40, 0));
+    await gesture.moveBy(const Offset(1000, 0));
+    await tester.pump();
+    expect(find.text('a'), findsNothing);
+    await gesture.up();
+    editing.undo();
+    expect(c.getComponent('a').position, const Offset(50, 50));
+  });
+
+  testWidgets('cancel after removing a dragged joint closes its undo step', (
+    tester,
+  ) async {
+    final c = scene();
+    final edge = c.connect(sourceComponentId: 'a', targetComponentId: 'b');
+    const joint = Offset(180, 90);
+    c
+      ..insertLinkJoint(edge, joint, 1)
+      ..showLinkJoints(edge);
+    final editing = DiagramEditing(c);
+    await tester.pumpWidget(
+      host(
+        DiagramEditor(
+          controller: c,
+          editing: editing,
+          componentBuilder: (_, node) => Text(node.id),
+        ),
+      ),
+    );
+    final gesture = await tester.startGesture(joint);
+    await gesture.moveBy(const Offset(0, 40));
+    await gesture.moveBy(const Offset(0, 30));
+    await tester.pump();
+    expect(c.getLink(edge).linkPoints[1], isNot(joint));
+    c.removeLinkJoint(edge, 1);
+    await tester.pump();
+    await gesture.cancel();
+    editing.undo();
+    expect(c.getLink(edge).linkPoints[1], joint);
   });
 
   testWidgets('offscreen nodes and links enter the viewport when panned', (

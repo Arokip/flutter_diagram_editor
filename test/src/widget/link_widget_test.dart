@@ -2,6 +2,8 @@ import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/painter/link_painter.dart';
 import 'package:diagram_editor/src/widget/link_widget.dart';
+// Material is bundled with the minimum supported Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -13,10 +15,7 @@ void main() {
     setUp(() {
       controller = DiagramController<void, void>()
         ..addComponent(
-          ComponentData<void>(
-            id: 'c1',
-            size: const Size(100, 100),
-          ),
+          ComponentData<void>(id: 'c1', size: const Size(100, 100)),
         )
         ..addComponent(
           ComponentData<void>(
@@ -59,9 +58,7 @@ void main() {
       final customPaint = tester.widgetList<CustomPaint>(
         find.byType(CustomPaint),
       );
-      final hasLinkPainter = customPaint.any(
-        (cp) => cp.painter is LinkPainter,
-      );
+      final hasLinkPainter = customPaint.any((cp) => cp.painter is LinkPainter);
       expect(hasLinkPainter, isTrue);
     });
 
@@ -92,18 +89,10 @@ void main() {
         ),
       );
 
-      // Tap in the center area where the link should be
-      await tester.tapAt(const Offset(250, 250));
-      await tester.pumpAndSettle();
-
-      // The tap may or may not hit the link path depending on
-      // exact geometry, so we just verify the widget rendered.
-      expect(find.byType(LinkWidget<void, void>), findsOneWidget);
-      // tappedId may be null if tap didn't hit the link path — that's OK.
-      // The important thing is that no error was thrown.
-      if (tappedId != null) {
-        expect(tappedId, linkId);
-      }
+      await tester.tapAt(const Offset(220, 100));
+      expect(tappedId, isNull);
+      await tester.tapAt(const Offset(220, 50));
+      expect(tappedId, linkId);
     });
 
     testWidgets('joints are hidden by default', (tester) async {

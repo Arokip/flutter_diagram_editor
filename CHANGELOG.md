@@ -1,3 +1,11 @@
+# 2.0.0
+
+- Added independent views of one diagram, a minimap, default node dragging, optional selection, keyboard editing, clipboard and undo/redo.
+- Added named ports, connection validation, stable link IDs, right-angle routing, alignment guides and a pluggable layout API.
+- Added versioned JSON, validated replacement and merge imports, and loading of saved 0.2.3 and 1.0 diagrams.
+- Made geometry updates, hierarchy changes and document notifications consistent. Widget identity now follows node IDs.
+- Updated the working example, gallery and SDK requirements. See [migration instructions](MIGRATION.md).
+
 # 1.0.0
 
 **Breaking:** Complete API redesign for simplicity and type safety.

@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:diagram_editor/src/codec/diagram_serializer.dart';
 import 'package:diagram_editor/src/codec/json_codec.dart';
@@ -9,8 +10,14 @@ import 'package:diagram_editor/src/model/diagram_data.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:diagram_editor/src/model/link_style.dart';
 import 'package:diagram_editor/src/util/link_attachment.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show mergeSort;
+import 'package:flutter/widgets.dart';
 import 'package:uuid/uuid.dart';
+
+part 'diagram_document.dart';
+
+/// Controls whether a successfully validated import clears the existing graph.
+enum DiagramImportMode { merge, replace }
 
 /// Central class that manages all diagram state: components, links,
 /// canvas position/scale, and serialization.
@@ -30,31 +37,49 @@ class DiagramController<C, L> with ChangeNotifier {
     JsonCodec<C>? componentDataCodec,
     JsonCodec<L>? linkDataCodec,
     LinkEndpointAligner? linkEndpointAligner,
-  })  : _serializer = DiagramSerializer<C, L>(
-          componentDataCodec: componentDataCodec,
-          linkDataCodec: linkDataCodec,
-        ),
-        _position = canvasConfig.initialPosition,
-        canvasScale = canvasConfig.initialScale,
-        _canvasColor = canvasConfig.backgroundColor,
-        linkEndpointAligner =
-            linkEndpointAligner ?? LinkAttachment.rectangular();
+    ConnectionValidator<C>? connectionValidator,
+  }) : _document = _DiagramDocument<C, L>(
+         DiagramSerializer(
+           componentDataCodec: componentDataCodec,
+           linkDataCodec: linkDataCodec,
+           connectionValidator: connectionValidator,
+         ),
+         linkEndpointAligner ?? LinkAttachment.rectangular(),
+       ),
+       _position = canvasConfig.initialPosition,
+       canvasScale = canvasConfig.initialScale,
+       _canvasColor = canvasConfig.backgroundColor {
+    _attach();
+  }
 
-  final Uuid _uuid = const Uuid();
+  /// Opens a viewport onto the same document, with its own pan and zoom.
+  DiagramController.viewOf(
+    DiagramController<C, L> other, {
+    this.canvasConfig = const CanvasConfig(),
+  }) : _document = other._document,
+       _position = canvasConfig.initialPosition,
+       canvasScale = canvasConfig.initialScale,
+       _canvasColor = canvasConfig.backgroundColor {
+    _attach();
+  }
 
-  /// Canvas configuration (immutable).
+  void _attach() {
+    _document.views++;
+    _document.structure.addListener(notifyListeners);
+  }
+
+  final _DiagramDocument<C, L> _document;
   final CanvasConfig canvasConfig;
+  Map<String, ComponentData<C>> get _components => _document.components;
+  Map<String, LinkData<L>> get _links => _document.links;
 
-  /// Serializer for diagram data.
-  final DiagramSerializer<C, L> _serializer;
+  /// Fires once after each logical document edit, including item-only changes.
+  Listenable get documentChanges => _document.changes;
 
-  // ---------------------------------------------------------------------------
-  // Component & link storage
-  // ---------------------------------------------------------------------------
-
-  final HashMap<String, ComponentData<C>> _components = HashMap();
-  final HashMap<String, LinkData<L>> _links = HashMap();
-  List<ComponentData<C>>? _componentsSortedCache;
+  /// Groups synchronous edits into one document notification.
+  ///
+  /// Applied edits remain if [edit] throws. Import validates before applying.
+  T batch<T>(T Function() edit) => _document.batch(edit);
 
   // ---------------------------------------------------------------------------
   // Canvas state
@@ -67,38 +92,37 @@ class DiagramController<C, L> with ChangeNotifier {
 
   Color _canvasColor;
   final GlobalKey _canvasGlobalKey = GlobalKey();
+  final _mountedCanvases = <GlobalKey>{};
 
   /// Whether pointer events should be absorbed.
   bool shouldAbsorbPointer = false;
 
   /// Function that computes link endpoint alignment on a component.
-  LinkEndpointAligner linkEndpointAligner;
+  LinkEndpointAligner get linkEndpointAligner => _document.aligner;
+  set linkEndpointAligner(LinkEndpointAligner value) {
+    _document.aligner = value;
+    batch(() {
+      for (final link in _links.values) {
+        _document.updateEndpoints(link);
+      }
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // Animation state (used by default canvas behaviors and the widget layer)
   // ---------------------------------------------------------------------------
 
-  /// The animation controller for smooth canvas transforms.
-  /// Set by the widget layer (which provides the [TickerProvider]).
-  AnimationController? animationController;
+  /// Transform from the committed viewport to the live gesture preview.
+  final viewportTransform = ValueNotifier<Matrix4>(Matrix4.identity());
 
-  /// Base scale at the start of a pan/zoom gesture.
+  /// Viewport and local focal point captured at gesture start.
   double baseScale = 1;
-
-  /// Base position at the start of a pan/zoom gesture.
   Offset basePosition = Offset.zero;
+  Offset startFocalPoint = Offset.zero;
 
-  /// Last focal point during a gesture.
-  Offset lastFocalPoint = Offset.zero;
-
-  /// Current transform position offset (for animated transforms).
+  /// Scale and translation relative to the committed viewport.
   Offset transformPosition = Offset.zero;
-
-  /// Current transform scale factor (for animated transforms).
   double transformScale = 1;
-
-  /// Whether the canvas model can be updated during the current frame.
-  bool canUpdateCanvasModel = false;
 
   // ===========================================================================
   // Canvas state — read
@@ -120,7 +144,20 @@ class DiagramController<C, L> with ChangeNotifier {
   double get mouseScrollSpeed => canvasConfig.mouseScrollSpeed;
 
   /// Global key for the canvas [RepaintBoundary].
-  GlobalKey get canvasGlobalKey => _canvasGlobalKey;
+  GlobalKey get canvasGlobalKey =>
+      _mountedCanvases.isEmpty ? _canvasGlobalKey : _mountedCanvases.first;
+
+  /// Reserves a repaint boundary key for a mounted editor.
+  GlobalKey attachCanvas() {
+    final key = _mountedCanvases.contains(_canvasGlobalKey)
+        ? GlobalKey()
+        : _canvasGlobalKey;
+    _mountedCanvases.add(key);
+    return key;
+  }
+
+  /// Releases the repaint boundary key of an editor.
+  void detachCanvas(GlobalKey key) => _mountedCanvases.remove(key);
 
   // ===========================================================================
   // Canvas state — write
@@ -139,7 +176,9 @@ class DiagramController<C, L> with ChangeNotifier {
 
   /// Multiplies the canvas scale by [factor].
   void zoomCanvas(double factor) {
-    canvasScale *= factor;
+    if (factor.isFinite && factor > 0) {
+      canvasScale = (canvasScale * factor).clamp(minScale, maxScale);
+    }
   }
 
   /// Resets canvas position to origin and scale to 1.0.
@@ -155,14 +194,49 @@ class DiagramController<C, L> with ChangeNotifier {
     notifyListeners();
   }
 
-  /// Converts a position from screen coordinates to canvas coordinates.
-  Offset fromCanvasCoordinates(Offset position) {
-    return (position - _position) / canvasScale;
-  }
+  /// Converts an editor-local position into diagram units.
+  Offset viewportToDiagram(Offset position) =>
+      (position - _position) / canvasScale;
 
-  /// Converts a position from canvas coordinates to screen coordinates.
-  Offset toCanvasCoordinates(Offset position) {
-    return position * canvasScale + _position;
+  /// Converts diagram units into a position local to this editor.
+  Offset diagramToViewport(Offset position) =>
+      position * canvasScale + _position;
+
+  /// Converts an editor-local position into diagram units.
+  Offset fromCanvasCoordinates(Offset position) => viewportToDiagram(position);
+
+  /// Converts diagram units into an editor-local position.
+  Offset toCanvasCoordinates(Offset position) => diagramToViewport(position);
+
+  /// Centers the diagram in [viewportSize], allowing [padding] on each side.
+  ///
+  /// The fitted scale respects the configured minimum and maximum. Empty
+  /// diagrams and viewports without drawable space keep their current view.
+  void fitToDiagram(Size viewportSize, {double padding = 24}) {
+    if (!viewportSize.isFinite || !padding.isFinite || padding < 0) {
+      throw ArgumentError(
+        'Viewport size and padding must be finite, with nonnegative padding.',
+      );
+    }
+    final width = viewportSize.width - 2 * padding;
+    final height = viewportSize.height - 2 * padding;
+    if (width <= 0 || height <= 0 || components.isEmpty) return;
+    Rect? bounds;
+    for (final component in components.values) {
+      final rect = component.position & component.size;
+      bounds = bounds?.expandToInclude(rect) ?? rect;
+    }
+    var extent = bounds!;
+    for (final link in links.values) {
+      for (final point in link.routedPoints) {
+        extent = extent.expandToInclude(Rect.fromPoints(point, point));
+      }
+    }
+    canvasScale = math
+        .min(width / extent.width, height / extent.height)
+        .clamp(minScale, maxScale);
+    _position = viewportSize.center(Offset.zero) - extent.center * canvasScale;
+    updateCanvas();
   }
 
   /// Notifies listeners of canvas state changes.
@@ -174,510 +248,402 @@ class DiagramController<C, L> with ChangeNotifier {
   // Component methods
   // ===========================================================================
 
-  /// All components as an unmodifiable map.
+  /// All components as an unmodifiable, insertion-ordered map.
   Map<String, ComponentData<C>> get components =>
       UnmodifiableMapView(_components);
 
-  /// All components sorted by z-order (lowest first).
-  ///
-  /// The result is cached and invalidated when components change.
+  /// Z order, with insertion order breaking ties.
   List<ComponentData<C>> get componentsSorted {
-    return _componentsSortedCache ??= _components.values.toList()
-      ..sort((a, b) => a.zOrder.compareTo(b.zOrder));
+    if (_document.sorted == null) {
+      final result = _components.values.toList();
+      mergeSort(result, compare: (a, b) => a.zOrder.compareTo(b.zOrder));
+      _document.sorted = List.unmodifiable(result);
+    }
+    return _document.sorted!;
   }
 
-  void _invalidateComponentsCache() {
-    _componentsSortedCache = null;
-  }
-
-  /// Whether a component with [id] exists.
   bool componentExists(String id) => _components.containsKey(id);
+  ComponentData<C> getComponent(String id) =>
+      _components[id] ??
+      (throw ArgumentError.value(id, 'id', 'Unknown component'));
 
-  /// Returns the component with [id].
-  ComponentData<C> getComponent(String id) {
-    assert(componentExists(id), 'No component with id: $id');
-    return _components[id]!;
-  }
-
-  /// Adds a [component] to the diagram. Returns its id.
   String addComponent(ComponentData<C> component) {
-    _components[component.id] = component;
-    _invalidateComponentsCache();
-    notifyListeners();
+    if (componentExists(component.id)) {
+      throw ArgumentError('Duplicate component ID: ${component.id}');
+    }
+    if (component.parentId != null ||
+        component.childrenIds.isNotEmpty ||
+        component.connections.isNotEmpty) {
+      throw ArgumentError(
+        'Add a detached component, then create its relationships',
+      );
+    }
+    _document.attachNode(component);
+    _document.changed(structural: true);
     return component.id;
   }
 
-  /// Removes the component with [componentId] and all its links.
   void removeComponent(String componentId) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    removeComponentParent(componentId);
-    _removeParentFromChildren(componentId);
-    _removeComponentLinks(componentId);
-    _components.remove(componentId);
-    _invalidateComponentsCache();
-    notifyListeners();
+    final node = getComponent(componentId);
+    batch(() {
+      removeComponentParent(componentId);
+      for (final id in node.childrenIds.toList()) {
+        removeComponentParent(id);
+      }
+      removeComponentLinks(componentId);
+      _document.detachNode(componentId);
+      _document.changed(structural: true);
+    });
   }
 
-  /// Removes the component with [componentId] and all its descendant
-  /// components recursively.
-  void removeComponentWithChildren(String componentId) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    final toRemove = <String>[];
-    _collectComponentAndChildren(componentId, toRemove);
-    for (final id in toRemove.reversed) {
+  /// Parent-first traversal with each selected descendant visited once.
+  Set<String> _subtrees(Iterable<String> roots) {
+    final result = <String>{};
+    final pending = roots.toList().reversed.toList();
+    while (pending.isNotEmpty) {
+      final id = pending.removeLast();
+      if (result.add(id)) pending.addAll(getComponent(id).childrenIds.reversed);
+    }
+    return result;
+  }
+
+  void removeComponentWithChildren(String componentId) => batch(() {
+    for (final id in _subtrees([componentId]).toList().reversed) {
       removeComponent(id);
     }
-  }
+  });
 
-  void _collectComponentAndChildren(String componentId, List<String> result) {
-    result.add(componentId);
-    for (final childId in getComponent(componentId).childrenIds) {
-      _collectComponentAndChildren(childId, result);
-    }
-  }
-
-  /// Removes all components and links.
   void removeAllComponents() {
-    _links.clear();
-    _components.clear();
-    _invalidateComponentsCache();
-    notifyListeners();
+    if (_components.isEmpty) return;
+    _document.clear();
+    _document.changed(structural: true);
   }
 
-  /// Moves a component by [offset] (in screen coordinates, scaled by canvas).
-  void moveComponent(String componentId, Offset offset) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    getComponent(componentId).move(offset / canvasScale);
-    updateLinks(componentId);
-  }
+  /// Moves a component by an editor-local drag delta.
+  void moveComponent(String componentId, Offset offset) =>
+      getComponent(componentId).move(offset / canvasScale);
 
-  /// Moves a component and all its children by [offset].
-  void moveComponentWithChildren(String componentId, Offset offset) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    moveComponent(componentId, offset);
-    for (final childId in getComponent(componentId).childrenIds) {
-      moveComponentWithChildren(childId, offset);
-    }
-  }
+  /// Moves a subtree and translates the joints of its internal links once.
+  void moveComponentWithChildren(String componentId, Offset offset) =>
+      moveComponentsWithChildren([componentId], offset);
 
-  /// Sets the absolute position of a component.
-  void setComponentPosition(String componentId, Offset position) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    getComponent(componentId).setPosition(position);
-    updateLinks(componentId);
-  }
-
-  /// Resizes a component by [deltaSize].
-  void resizeComponent(String componentId, Offset deltaSize) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    getComponent(componentId).resizeDelta(deltaSize);
-  }
-
-  /// Sets the size of a component.
-  void setComponentSize(String componentId, Size size) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    getComponent(componentId).setSize(size);
-  }
-
-  /// Notifies listeners that a component has changed.
-  void updateComponent(String? componentId) {
-    if (componentId == null) return;
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    getComponent(componentId).updateComponent();
-  }
-
-  /// Removes all links connected to a component.
-  void removeComponentLinks(String componentId) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    _removeComponentLinks(componentId);
-  }
-
-  void _removeComponentLinks(String componentId) {
-    final linksToRemove =
-        getComponent(componentId).connections.map((c) => c.linkId).toList();
-    for (final linkId in linksToRemove) {
-      _removeLink(linkId);
-    }
-    notifyListeners();
-  }
-
-  // ===========================================================================
-  // Z-order methods
-  // ===========================================================================
-
-  /// Sets the z-order of a component.
-  void setComponentZOrder(String componentId, int zOrder) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    getComponent(componentId).zOrder = zOrder;
-    _invalidateComponentsCache();
-    notifyListeners();
-  }
-
-  /// Brings a component to the front (highest z-order + 1).
-  int bringToFront(String componentId) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    var maxZ = getComponent(componentId).zOrder;
-    for (final c in _components.values) {
-      if (c.zOrder > maxZ) maxZ = c.zOrder;
-    }
-    getComponent(componentId).zOrder = maxZ + 1;
-    _invalidateComponentsCache();
-    notifyListeners();
-    return maxZ + 1;
-  }
-
-  /// Brings a component and its children to the front.
-  int bringToFrontWithChildren(String componentId) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    final zOrder = bringToFront(componentId);
-    _setZOrderToChildren(componentId, zOrder);
-    return zOrder;
-  }
-
-  /// Sends a component to the back (lowest z-order - 1).
-  int sendToBack(String componentId) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    var minZ = getComponent(componentId).zOrder;
-    for (final c in _components.values) {
-      if (c.zOrder < minZ) minZ = c.zOrder;
-    }
-    getComponent(componentId).zOrder = minZ - 1;
-    _invalidateComponentsCache();
-    notifyListeners();
-    return minZ - 1;
-  }
-
-  /// Sends a component and its children to the back.
-  int sendToBackWithChildren(String componentId) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    final zOrder = sendToBack(componentId);
-    _setZOrderToChildren(componentId, zOrder);
-    return zOrder;
-  }
-
-  void _setZOrderToChildren(String componentId, int zOrder) {
-    setComponentZOrder(componentId, zOrder);
-    for (final childId in getComponent(componentId).childrenIds) {
-      _setZOrderToChildren(childId, zOrder + 1);
-    }
-  }
-
-  // ===========================================================================
-  // Parent-child methods
-  // ===========================================================================
-
-  /// Sets a parent-child relationship. Prevents cycles.
-  void setComponentParent(String componentId, String parentId) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    assert(componentExists(parentId), 'No component with id: $parentId');
-    removeComponentParent(componentId);
-    if (_checkParentChildLoop(componentId, parentId)) {
-      getComponent(componentId).setParent(parentId);
-      getComponent(parentId).addChild(componentId);
-    }
-  }
-
-  /// Removes the parent from a component.
-  void removeComponentParent(String componentId) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    final parentId = getComponent(componentId).parentId;
-    if (parentId != null) {
-      getComponent(componentId).removeParent();
-      if (componentExists(parentId)) {
-        getComponent(parentId).removeChild(componentId);
+  /// Moves selected subtrees by an editor-local drag delta. Validates all IDs
+  /// and destination coordinates before changing any node or manual joint.
+  void moveComponentsWithChildren(
+    Iterable<String> componentIds,
+    Offset offset,
+  ) {
+    final nodes = _subtrees(componentIds);
+    final delta = offset / canvasScale;
+    final edges = <LinkData<L>>{};
+    for (final id in nodes) {
+      final node = getComponent(id);
+      if (!(node.position + delta).isFinite) {
+        throw ArgumentError.value(offset, 'offset', 'Non-finite destination');
+      }
+      for (final connection
+          in node.connections.whereType<OutgoingConnection>()) {
+        if (nodes.contains(connection.otherComponentId)) {
+          edges.add(getLink(connection.linkId));
+        }
       }
     }
-  }
-
-  bool _checkParentChildLoop(String componentId, String parentId) {
-    if (componentId == parentId) return false;
-    final grandParentId = getComponent(parentId).parentId;
-    if (grandParentId != null) {
-      return _checkParentChildLoop(componentId, grandParentId);
+    for (final link in edges) {
+      for (var i = 1; i < link.linkPoints.length - 1; i++) {
+        if (!(link.linkPoints[i] + delta).isFinite) {
+          throw ArgumentError.value(
+            offset,
+            'offset',
+            'Non-finite joint destination',
+          );
+        }
+      }
     }
-    return true;
+    batch(() {
+      for (final id in nodes) {
+        getComponent(id).move(delta);
+      }
+      for (final link in edges) {
+        link.moveAllMiddlePoints(delta);
+      }
+    });
   }
 
-  void _removeParentFromChildren(String componentId) {
-    final childrenToRemove =
-        List<String>.from(getComponent(componentId).childrenIds);
-    for (final childId in childrenToRemove) {
-      removeComponentParent(childId);
+  void setComponentPosition(String componentId, Offset position) =>
+      getComponent(componentId).setPosition(position);
+
+  /// Resizes by a delta in diagram units.
+  void resizeComponent(String componentId, Offset deltaSize) =>
+      getComponent(componentId).resizeDelta(deltaSize);
+
+  void setComponentSize(String componentId, Size size) =>
+      getComponent(componentId).setSize(size);
+  void setComponentData(String componentId, C? data) =>
+      getComponent(componentId).data = data;
+
+  void updateComponent(String? componentId) {
+    if (componentId != null) getComponent(componentId).updateComponent();
+  }
+
+  void removeComponentLinks(String componentId) => batch(() {
+    final ids = getComponent(
+      componentId,
+    ).connections.map((c) => c.linkId).toSet();
+    for (final id in ids) {
+      removeLink(id);
     }
+  });
+
+  void setComponentZOrder(String componentId, int zOrder) =>
+      getComponent(componentId).zOrder = zOrder;
+
+  int bringToFront(String componentId) {
+    final node = getComponent(componentId);
+    return node.zOrder =
+        _components.values.map((c) => c.zOrder).reduce(math.max) + 1;
   }
 
-  // ===========================================================================
-  // Link methods
-  // ===========================================================================
+  int sendToBack(String componentId) {
+    final node = getComponent(componentId);
+    return node.zOrder =
+        _components.values.map((c) => c.zOrder).reduce(math.min) - 1;
+  }
 
-  /// All links as an unmodifiable map.
+  int bringToFrontWithChildren(String componentId) => batch(() {
+    final nodes = _subtrees([componentId]).toList();
+    final base = bringToFront(componentId);
+    for (var i = 1; i < nodes.length; i++) {
+      setComponentZOrder(nodes[i], base + i);
+    }
+    return base;
+  });
+
+  int sendToBackWithChildren(String componentId) => batch(() {
+    final nodes = _subtrees([componentId]).toList();
+    final base =
+        _components.values.map((c) => c.zOrder).reduce(math.min) - nodes.length;
+    for (var i = 0; i < nodes.length; i++) {
+      setComponentZOrder(nodes[i], base + i);
+    }
+    return base;
+  });
+
+  /// A cycle or unchanged parent leaves the current hierarchy intact.
+  void setComponentParent(String componentId, String parentId) {
+    final node = getComponent(componentId);
+    final parent = getComponent(parentId);
+    if (node.parentId == parentId) return;
+    ComponentData<C>? ancestor = parent;
+    while (ancestor != null) {
+      if (ancestor.id == componentId) return;
+      ancestor = _components[ancestor.parentId];
+    }
+    batch(() {
+      removeComponentParent(componentId);
+      _document.indexes[componentId]!.parentId = parentId;
+      _document.indexes[parentId]!.children.add(componentId);
+      parent.updateComponent();
+      node.updateComponent();
+    });
+  }
+
+  void removeComponentParent(String componentId) {
+    final node = getComponent(componentId);
+    final parent = _components[node.parentId];
+    if (parent == null) return;
+    batch(() {
+      _document.indexes[componentId]!.parentId = null;
+      _document.indexes[parent.id]!.children.remove(componentId);
+      node.updateComponent();
+      parent.updateComponent();
+    });
+  }
+
   Map<String, LinkData<L>> get links => UnmodifiableMapView(_links);
-
-  /// Whether a link with [id] exists.
   bool linkExists(String id) => _links.containsKey(id);
+  LinkData<L> getLink(String id) =>
+      _links[id] ?? (throw ArgumentError.value(id, 'id', 'Unknown link'));
 
-  /// Returns the link with [id].
-  LinkData<L> getLink(String id) {
-    assert(linkExists(id), 'No link with id: $id');
-    return _links[id]!;
+  /// Tests endpoint existence, named anchors and the application's rule.
+  bool canConnect({
+    required String sourceComponentId,
+    required String targetComponentId,
+    String? sourcePort,
+    String? targetPort,
+  }) {
+    final source = _components[sourceComponentId];
+    final target = _components[targetComponentId];
+    return source != null &&
+        target != null &&
+        (sourcePort == null || source.ports.containsKey(sourcePort)) &&
+        (targetPort == null || target.ports.containsKey(targetPort)) &&
+        (_document.serializer.connectionValidator?.call(
+              source,
+              sourcePort,
+              target,
+              targetPort,
+            ) ??
+            true);
   }
 
-  /// Connects two components with a new link. Returns the link id.
   String connect({
     required String sourceComponentId,
     required String targetComponentId,
+    String? id,
+    String? sourcePort,
+    String? targetPort,
+    LinkRouting routing = LinkRouting.direct,
     LinkStyle? linkStyle,
     L? data,
   }) {
-    assert(
-      componentExists(sourceComponentId),
-      'No component with id: $sourceComponentId',
-    );
-    assert(
-      componentExists(targetComponentId),
-      'No component with id: $targetComponentId',
-    );
-
-    final linkId = _uuid.v4();
+    final linkId = id ?? const Uuid().v4();
+    if (linkExists(linkId)) throw ArgumentError('Duplicate link ID: $linkId');
+    if (!canConnect(
+      sourceComponentId: sourceComponentId,
+      targetComponentId: targetComponentId,
+      sourcePort: sourcePort,
+      targetPort: targetPort,
+    )) {
+      throw ArgumentError(
+        'Invalid connection from $sourceComponentId/$sourcePort to $targetComponentId/$targetPort',
+      );
+    }
     final source = getComponent(sourceComponentId);
     final target = getComponent(targetComponentId);
-
-    source.addConnection(
-      OutgoingConnection(
-        linkId: linkId,
-        otherComponentId: targetComponentId,
-      ),
-    );
-    target.addConnection(
-      IncomingConnection(
-        linkId: linkId,
-        otherComponentId: sourceComponentId,
-      ),
-    );
-
-    final sourceAlignment = linkEndpointAligner(
-      source,
-      target.position + target.size.center(Offset.zero),
-    );
-    final targetAlignment = linkEndpointAligner(
-      target,
-      source.position + source.size.center(Offset.zero),
-    );
-
-    _links[linkId] = LinkData<L>(
+    final link = LinkData<L>(
       id: linkId,
       sourceComponentId: sourceComponentId,
       targetComponentId: targetComponentId,
-      linkPoints: [
-        source.position + source.getPointOnComponent(sourceAlignment),
-        target.position + target.getPointOnComponent(targetAlignment),
-      ],
-      linkStyle: linkStyle ?? const LinkStyle(),
+      sourcePort: sourcePort,
+      targetPort: targetPort,
+      routing: routing,
+      linkPoints: [Offset.zero, Offset.zero],
+      linkStyle: linkStyle,
       data: data,
     );
-
-    notifyListeners();
+    _document.updateEndpoints(link);
+    batch(() {
+      _document.indexes[source.id]!.connections.add(
+        OutgoingConnection(linkId: linkId, otherComponentId: target.id),
+      );
+      _document.indexes[target.id]!.connections.add(
+        IncomingConnection(linkId: linkId, otherComponentId: source.id),
+      );
+      _document.attachLink(link);
+      source.updateComponent();
+      if (source != target) target.updateComponent();
+      _document.changed(structural: true);
+    });
     return linkId;
   }
 
-  /// Removes a link by [linkId].
   void removeLink(String linkId) {
-    assert(linkExists(linkId), 'No link with id: $linkId');
-    _removeLink(linkId);
-    notifyListeners();
-  }
-
-  void _removeLink(String linkId) {
     final link = getLink(linkId);
-    if (componentExists(link.sourceComponentId)) {
-      getComponent(link.sourceComponentId).removeConnection(linkId);
-    }
-    if (componentExists(link.targetComponentId)) {
-      getComponent(link.targetComponentId).removeConnection(linkId);
-    }
-    _links.remove(linkId);
+    batch(() {
+      final source = getComponent(link.sourceComponentId);
+      final target = getComponent(link.targetComponentId);
+      _document.indexes[source.id]!.removeConnection(linkId);
+      _document.indexes[target.id]!.removeConnection(linkId);
+      _document.detachLink(linkId);
+      source.updateComponent();
+      if (source != target) target.updateComponent();
+      _document.changed(structural: true);
+    });
   }
 
-  /// Removes all links.
   void removeAllLinks() {
-    for (final component in _components.values) {
-      _removeComponentLinks(component.id);
-    }
+    if (_links.isEmpty) return;
+    batch(() {
+      for (final id in _links.keys.toList()) {
+        _document.detachLink(id);
+      }
+      for (final node in _components.values) {
+        final index = _document.indexes[node.id]!;
+        if (index.connections.isEmpty) continue;
+        index.connections.clear();
+        node.updateComponent();
+      }
+      _document.changed(structural: true);
+    });
   }
 
-  // ===========================================================================
-  // Link joint methods
-  // ===========================================================================
+  void setLinkData(String linkId, L? data) => getLink(linkId).data = data;
+  void setLinkStyle(String linkId, LinkStyle style) =>
+      getLink(linkId).linkStyle = style;
 
-  /// Inserts a new link joint at [position] on segment [index].
-  void insertLinkJoint(String linkId, Offset position, int index) {
-    assert(linkExists(linkId), 'No link with id: $linkId');
-    getLink(linkId).insertMiddlePoint(
-      fromCanvasCoordinates(position),
-      index,
-    );
-  }
+  /// Inserts a manual joint on the given segment at an editor-local position.
+  void insertLinkJoint(String linkId, Offset position, int index) =>
+      getLink(linkId).insertMiddlePoint(fromCanvasCoordinates(position), index);
 
-  /// Sets the position of a link joint (in screen coordinates).
-  void setLinkJointPosition(String linkId, Offset position, int index) {
-    assert(linkExists(linkId), 'No link with id: $linkId');
-    getLink(linkId).setMiddlePointPosition(
-      fromCanvasCoordinates(position),
-      index,
-    );
-  }
+  void setLinkJointPosition(String linkId, Offset position, int index) =>
+      getLink(
+        linkId,
+      ).setMiddlePointPosition(fromCanvasCoordinates(position), index);
 
-  /// Moves a link joint by [offset] (in screen coordinates).
-  void moveLinkJoint(String linkId, Offset offset, int index) {
-    assert(linkExists(linkId), 'No link with id: $linkId');
-    getLink(linkId).moveMiddlePoint(offset / canvasScale, index);
-  }
+  void moveLinkJoint(String linkId, Offset offset, int index) =>
+      getLink(linkId).moveMiddlePoint(offset / canvasScale, index);
 
-  /// Removes the link joint at [index].
-  void removeLinkJoint(String linkId, int index) {
-    assert(linkExists(linkId), 'No link with id: $linkId');
-    getLink(linkId).removeMiddlePoint(index);
-  }
+  void removeLinkJoint(String linkId, int index) =>
+      getLink(linkId).removeMiddlePoint(index);
 
-  /// Moves all link joints by [offset] (in screen coordinates).
-  void moveAllLinkJoints(String linkId, Offset offset) {
-    assert(linkExists(linkId), 'No link with id: $linkId');
-    getLink(linkId).moveAllMiddlePoints(offset / canvasScale);
-  }
+  void moveAllLinkJoints(String linkId, Offset offset) =>
+      getLink(linkId).moveAllMiddlePoints(offset / canvasScale);
+  void showLinkJoints(String linkId) => getLink(linkId).showJoints();
+  void hideLinkJoints(String linkId) => getLink(linkId).hideJoints();
 
-  /// Shows joints on a link.
-  void showLinkJoints(String linkId) {
-    assert(linkExists(linkId), 'No link with id: $linkId');
-    getLink(linkId).showJoints();
-  }
-
-  /// Hides joints on a link.
-  void hideLinkJoints(String linkId) {
-    assert(linkExists(linkId), 'No link with id: $linkId');
-    getLink(linkId).hideJoints();
-  }
-
-  /// Hides all link joints on the canvas.
   void hideAllLinkJoints() {
     for (final link in _links.values) {
       link.hideJoints();
     }
   }
 
-  /// Returns the link segment index at [tapPosition], or null.
-  int? determineLinkSegmentIndex(String linkId, Offset tapPosition) {
-    assert(linkExists(linkId), 'No link with id: $linkId');
-    return getLink(linkId).determineLinkSegmentIndex(
-      tapPosition,
-      _position,
-      canvasScale,
-    );
-  }
+  int? determineLinkSegmentIndex(String linkId, Offset tapPosition) => getLink(
+    linkId,
+  ).determineLinkSegmentIndex(tapPosition, _position, canvasScale);
 
-  /// Updates the link endpoints after its source or target components change.
-  void updateLinkEndpoints(String linkId) {
-    assert(linkExists(linkId), 'No link with id: $linkId');
-    final link = getLink(linkId);
-    updateLinks(link.sourceComponentId);
-    updateLinks(link.targetComponentId);
-  }
+  void updateLinkEndpoints(String linkId) =>
+      _document.updateEndpoints(getLink(linkId));
 
-  // ===========================================================================
-  // Link endpoint recalculation (internal)
-  // ===========================================================================
+  void updateLinks(String componentId) =>
+      batch(() => _document.updateLinks(getComponent(componentId)));
 
-  /// Recalculates link endpoints for all links connected to [componentId].
-  void updateLinks(String componentId) {
-    assert(componentExists(componentId), 'No component with id: $componentId');
-    final component = getComponent(componentId);
+  /// Writes a versioned document, including typed application data via codecs.
+  String serialize() => _document.serializer.serialize(
+    DiagramData<C, L>(
+      components: _components.values.toList(),
+      links: _links.values.toList(),
+    ),
+  );
 
-    for (final connection in component.connections) {
-      final link = getLink(connection.linkId);
-
-      final ComponentData<C> sourceComponent;
-      final ComponentData<C> targetComponent;
-
-      switch (connection) {
-        case OutgoingConnection():
-          sourceComponent = component;
-          targetComponent = getComponent(connection.otherComponentId);
-        case IncomingConnection():
-          sourceComponent = getComponent(connection.otherComponentId);
-          targetComponent = component;
-      }
-
-      final sourceAlignment = _getLinkEndpointAlignment(
-        sourceComponent,
-        targetComponent,
-        link,
-        1,
-      );
-      final targetAlignment = _getLinkEndpointAlignment(
-        targetComponent,
-        sourceComponent,
-        link,
-        link.linkPoints.length - 2,
-      );
-
-      link.setEndpoints(
-        sourceComponent.position +
-            sourceComponent.getPointOnComponent(sourceAlignment),
-        targetComponent.position +
-            targetComponent.getPointOnComponent(targetAlignment),
+  /// Validates a complete document and atomically applies it to all views.
+  /// Merge rejects ID collisions. Replace keeps the existing viewport.
+  void deserialize(
+    String json, {
+    DiagramImportMode mode = DiagramImportMode.merge,
+  }) {
+    final graph = _document.serializer.deserialize(json);
+    if (mode == DiagramImportMode.merge &&
+        (graph.components.any((c) => componentExists(c.id)) ||
+            graph.links.any((l) => linkExists(l.id)))) {
+      throw const FormatException(
+        'Imported IDs collide with existing document IDs',
       );
     }
-  }
-
-  Alignment _getLinkEndpointAlignment(
-    ComponentData<C> component,
-    ComponentData<C> otherComponent,
-    LinkData<L> link,
-    int linkPointIndex,
-  ) {
-    if (link.linkPoints.length <= 2) {
-      return linkEndpointAligner(
-        component,
-        otherComponent.position + otherComponent.size.center(Offset.zero),
-      );
-    } else {
-      return linkEndpointAligner(component, link.linkPoints[linkPointIndex]);
-    }
-  }
-
-  // ===========================================================================
-  // Serialization
-  // ===========================================================================
-
-  /// Serializes the diagram to a JSON string.
-  String serialize() {
-    return _serializer.serialize(
-      DiagramData<C, L>(
-        components: _components.values.toList(),
-        links: _links.values.toList(),
-      ),
-    );
-  }
-
-  /// Deserializes a diagram from a JSON string.
-  ///
-  /// Existing components and links are preserved — call
-  /// [removeAllComponents] first if you want to replace the diagram.
-  void deserialize(String json) {
-    final diagram = _serializer.deserialize(json);
-    for (final component in diagram.components) {
-      _components[component.id] = component;
-    }
-    for (final link in diagram.links) {
-      _links[link.id] = link;
-      link.updateLink();
-    }
-    _invalidateComponentsCache();
-    notifyListeners();
+    batch(() {
+      if (mode == DiagramImportMode.replace) _document.clear();
+      graph.components.forEach(_document.attachNode);
+      graph.links.forEach(_document.attachLink);
+      _document.changed(structural: true);
+    });
   }
 
   @override
   void dispose() {
-    animationController?.dispose();
+    _document.structure.removeListener(notifyListeners);
+    _document.release();
+    transformPosition = Offset.zero;
+    transformScale = 1;
+    viewportTransform.dispose();
     super.dispose();
   }
 }

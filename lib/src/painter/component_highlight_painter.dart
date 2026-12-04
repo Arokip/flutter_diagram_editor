@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Paints a rectangular dashed line highlight around a component.
 ///
@@ -7,7 +7,7 @@ class ComponentHighlightPainter extends CustomPainter {
   ComponentHighlightPainter({
     required this.width,
     required this.height,
-    this.color = Colors.red,
+    this.color = const Color(0xfff44336),
     this.strokeWidth = 2,
     this.dashWidth = 10,
     this.dashSpace = 5,
@@ -19,7 +19,7 @@ class ComponentHighlightPainter extends CustomPainter {
   /// Height of the highlight rectangle.
   final double height;
 
-  /// Color of the highlight. Defaults to [Colors.red].
+  /// Color of the highlight. Defaults to red.
   final Color color;
 
   /// Stroke width of the highlight line.

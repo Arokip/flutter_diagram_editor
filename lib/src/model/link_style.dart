@@ -1,24 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:diagram_editor/src/util/vector_utils.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// The shape of a link's arrowhead.
-enum ArrowType {
-  none,
-  arrow,
-  pointedArrow,
-  circle,
-  centerCircle,
-  semiCircle,
-}
+enum ArrowType { none, arrow, pointedArrow, circle, centerCircle, semiCircle }
 
 /// The style of a link's line.
-enum LineType {
-  solid,
-  dashed,
-  dotted,
-}
+enum LineType { solid, dashed, dotted }
 
 /// Defines the visual design of a link on the canvas.
 @immutable
@@ -30,35 +19,51 @@ class LinkStyle {
     this.arrowSize = 5,
     this.backArrowSize = 5,
     this.lineWidth = 1,
-    this.color = Colors.black,
-  })  : assert(
-          lineWidth > 0,
-          'lineWidth must be positive',
-        ),
-        assert(
-          arrowSize > 0,
-          'arrowSize must be positive',
-        );
+    this.color = const Color(0xff000000),
+  }) : assert(lineWidth > 0, 'lineWidth must be positive'),
+       assert(arrowSize > 0, 'arrowSize must be positive');
 
   /// Deserializes a [LinkStyle] from JSON.
   ///
   /// Uses enum name strings for forward compatibility.
   LinkStyle.fromJson(Map<String, dynamic> json)
-      : lineType = LineType.values.byName(
-          json['line_type'] as String,
-        ),
-        arrowType = ArrowType.values.byName(
-          json['arrow_type'] as String,
-        ),
-        backArrowType = ArrowType.values.byName(
-          json['back_arrow_type'] as String,
-        ),
-        arrowSize = (json['arrow_size'] as num).toDouble(),
-        backArrowSize = (json['back_arrow_size'] as num).toDouble(),
-        lineWidth = (json['line_width'] as num).toDouble(),
-        color = Color(
-          int.parse(json['color'] as String, radix: 16),
+    : lineType = _readEnum(LineType.values, json['line_type']),
+      arrowType = _readEnum(ArrowType.values, json['arrow_type']),
+      backArrowType = _readEnum(ArrowType.values, json['back_arrow_type']),
+      arrowSize = (json['arrow_size'] as num).toDouble(),
+      backArrowSize = (json['back_arrow_size'] as num).toDouble(),
+      lineWidth = (json['line_width'] as num).toDouble(),
+      color = Color(_readColor(json['color'])) {
+    validate();
+  }
+
+  static int _readColor(Object? value) {
+    if (value is! String || !RegExp(r'^[0-9a-fA-F]{1,8}$').hasMatch(value)) {
+      throw FormatException('Invalid ARGB color: $value');
+    }
+    return int.parse(value, radix: 16);
+  }
+
+  static T _readEnum<T extends Enum>(List<T> values, Object? value) {
+    if (value is int && value >= 0 && value < values.length) {
+      return values[value];
+    }
+    if (value is String) return values.byName(value);
+    throw FormatException('Invalid link style enum: $value');
+  }
+
+  /// Requires renderable geometry for all arrowheads and strokes.
+  void validate() {
+    for (final extent in [lineWidth, arrowSize, backArrowSize]) {
+      if (!extent.isFinite || extent <= 0) {
+        throw ArgumentError.value(
+          extent,
+          'link style',
+          'Expected a positive finite extent',
         );
+      }
+    }
+  }
 
   /// The line style. Defaults to [LineType.solid].
   final LineType lineType;
@@ -78,7 +83,7 @@ class LinkStyle {
   /// The line width. Defaults to 1.
   final double lineWidth;
 
-  /// The color of the line and arrowheads. Defaults to [Colors.black].
+  /// The color of the line and arrowheads. Defaults to black.
   final Color color;
 
   @override
@@ -95,14 +100,14 @@ class LinkStyle {
 
   @override
   int get hashCode => Object.hash(
-        lineType,
-        arrowType,
-        backArrowType,
-        arrowSize,
-        backArrowSize,
-        lineWidth,
-        color,
-      );
+    lineType,
+    arrowType,
+    backArrowType,
+    arrowSize,
+    backArrowSize,
+    lineWidth,
+    color,
+  );
 
   /// Returns the path for an arrowhead at the tip of a link segment.
   Path getArrowTipPath(
@@ -115,14 +120,33 @@ class LinkStyle {
     return switch (arrowType) {
       ArrowType.none => Path(),
       ArrowType.arrow => _getArrowPath(arrowSize, point1, point2, scale, 1),
-      ArrowType.pointedArrow =>
-        _getArrowPath(arrowSize, point1, point2, scale, 2),
-      ArrowType.circle =>
-        _getCirclePath(arrowSize, point1, point2, scale, isCenter: false),
-      ArrowType.centerCircle =>
-        _getCirclePath(arrowSize, point1, point2, scale, isCenter: true),
-      ArrowType.semiCircle =>
-        _getSemiCirclePath(arrowSize, point1, point2, scale),
+      ArrowType.pointedArrow => _getArrowPath(
+        arrowSize,
+        point1,
+        point2,
+        scale,
+        2,
+      ),
+      ArrowType.circle => _getCirclePath(
+        arrowSize,
+        point1,
+        point2,
+        scale,
+        isCenter: false,
+      ),
+      ArrowType.centerCircle => _getCirclePath(
+        arrowSize,
+        point1,
+        point2,
+        scale,
+        isCenter: true,
+      ),
+      ArrowType.semiCircle => _getSemiCirclePath(
+        arrowSize,
+        point1,
+        point2,
+        scale,
+      ),
     };
   }
 
@@ -132,12 +156,12 @@ class LinkStyle {
       LineType.solid => _getSolidLinePath(point1, point2),
       LineType.dashed => _getDashedLinePath(point1, point2, scale, 16, 16),
       LineType.dotted => _getDashedLinePath(
-          point1,
-          point2,
-          scale,
-          lineWidth,
-          lineWidth * 5,
-        ),
+        point1,
+        point2,
+        scale,
+        lineWidth,
+        lineWidth * 5,
+      ),
     };
   }
 
@@ -169,10 +193,12 @@ class LinkStyle {
       VectorUtils.getDirectionVector(point1, point2),
     );
 
-    final left = point2 +
+    final left =
+        point2 +
         perpendicular * arrowSize * scale -
         direction * pointed * arrowSize * scale;
-    final right = point2 -
+    final right =
+        point2 -
         perpendicular * arrowSize * scale -
         direction * pointed * arrowSize * scale;
 
@@ -193,11 +219,11 @@ class LinkStyle {
     final center = isCenter
         ? point2
         : point2 -
-            VectorUtils.normalizeVector(
-                  VectorUtils.getDirectionVector(point1, point2),
-                ) *
-                arrowSize *
-                scale;
+              VectorUtils.normalizeVector(
+                    VectorUtils.getDirectionVector(point1, point2),
+                  ) *
+                  arrowSize *
+                  scale;
     return Path()
       ..addOval(Rect.fromCircle(center: center, radius: scale * arrowSize));
   }
@@ -208,18 +234,18 @@ class LinkStyle {
     Offset point2,
     double scale,
   ) {
-    final circleCenter = point2 -
+    final circleCenter =
+        point2 -
         VectorUtils.normalizeVector(
               VectorUtils.getDirectionVector(point1, point2),
             ) *
             arrowSize *
             scale;
-    return Path()
-      ..addArc(
-        Rect.fromCircle(center: circleCenter, radius: scale * arrowSize),
-        math.pi - math.atan2(point2.dx - point1.dx, point2.dy - point1.dy),
-        -math.pi,
-      );
+    return Path()..addArc(
+      Rect.fromCircle(center: circleCenter, radius: scale * arrowSize),
+      math.pi - math.atan2(point2.dx - point1.dx, point2.dy - point1.dy),
+      -math.pi,
+    );
   }
 
   Path _getSolidLinePath(Offset point1, Offset point2) {
@@ -244,6 +270,11 @@ class LinkStyle {
 
     final dash = dashLength * scale;
     final space = dashSpace * scale;
+    final step = dash + space;
+    if (!step.isFinite || step <= 0 || !lineDistance.isFinite) return path;
+    // Subpixel patterns and extremely long offscreen segments must not
+    // monopolize the raster thread.
+    if (lineDistance / step > 32768) return _getSolidLinePath(point1, point2);
     var currentDistance = 0.0;
 
     while (currentDistance < lineDistance) {
@@ -270,12 +301,12 @@ class LinkStyle {
 
   /// Serializes this [LinkStyle] to JSON.
   Map<String, dynamic> toJson() => {
-        'line_type': lineType.name,
-        'arrow_type': arrowType.name,
-        'back_arrow_type': backArrowType.name,
-        'arrow_size': arrowSize,
-        'back_arrow_size': backArrowSize,
-        'line_width': lineWidth,
-        'color': color.toARGB32().toRadixString(16),
-      };
+    'line_type': lineType.name,
+    'arrow_type': arrowType.name,
+    'back_arrow_type': backArrowType.name,
+    'arrow_size': arrowSize,
+    'back_arrow_size': backArrowSize,
+    'line_width': lineWidth,
+    'color': color.toARGB32().toRadixString(16),
+  };
 }

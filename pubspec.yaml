@@ -1,6 +1,6 @@
 name: diagram_editor
-description: A Flutter library for building interactive diagram editors with type-safe components, links, pan/zoom, and serialization.
-version: 1.0.0
+description: Build interactive Flutter diagram editors with custom widgets, named ports, editable links, independent views, undo/redo and versioned JSON.
+version: 2.0.0
 homepage: https://arokip.github.io/fdl_demo_app
 repository: https://github.com/Arokip/flutter_diagram_editor
 issue_tracker: https://github.com/Arokip/flutter_diagram_editor/issues
@@ -11,11 +11,13 @@ topics:
   - widgets
 
 environment:
-  sdk: ">=3.5.0 <4.0.0"
+  sdk: ">=3.11.0 <4.0.0"
+  flutter: ">=3.41.9"
 
 dependencies:
   flutter:
     sdk: flutter
+  meta: ^1.16.0
   uuid: ^4.5.1
 
 dev_dependencies:

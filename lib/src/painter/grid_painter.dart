@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Paints a grid on the canvas.
 ///
@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 class GridPainter extends CustomPainter {
   GridPainter({
     this.lineWidth = 1.0,
-    this.lineColor = Colors.black,
+    this.lineColor = const Color(0xff000000),
     this.horizontalGap = 32.0,
     this.verticalGap = 32.0,
     this.offset = Offset.zero,

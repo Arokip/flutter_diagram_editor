@@ -1,5 +1,7 @@
 import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/model/connection.dart';
+// Material is bundled with the minimum supported Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -16,23 +18,20 @@ void main() {
     });
 
     test('move translates position', () {
-      final component = ComponentData<void>(
-        position: const Offset(10, 20),
-      )..move(const Offset(5, -3));
+      final component = ComponentData<void>(position: const Offset(10, 20))
+        ..move(const Offset(5, -3));
       expect(component.position, const Offset(15, 17));
     });
 
     test('setPosition sets absolute position', () {
-      final component = ComponentData<void>(
-        position: const Offset(10, 20),
-      )..setPosition(const Offset(50, 60));
+      final component = ComponentData<void>(position: const Offset(10, 20))
+        ..setPosition(const Offset(50, 60));
       expect(component.position, const Offset(50, 60));
     });
 
     test('resizeDelta respects minSize', () {
-      final component = ComponentData<void>(
-        minSize: const Size(20, 20),
-      )..resizeDelta(const Offset(-100, -100));
+      final component = ComponentData<void>(minSize: const Size(20, 20))
+        ..resizeDelta(const Offset(-100, -100));
       expect(component.size.width, 20);
       expect(component.size.height, 20);
     });
@@ -44,13 +43,8 @@ void main() {
     });
 
     test('getPointOnComponent returns correct offsets', () {
-      final component = ComponentData<void>(
-        size: const Size(100, 200),
-      );
-      expect(
-        component.getPointOnComponent(Alignment.topLeft),
-        Offset.zero,
-      );
+      final component = ComponentData<void>(size: const Size(100, 200));
+      expect(component.getPointOnComponent(Alignment.topLeft), Offset.zero);
       expect(
         component.getPointOnComponent(Alignment.center),
         const Offset(50, 100),
@@ -130,9 +124,7 @@ void main() {
         data: {'count': 42},
       );
 
-      final json = original.toJson(
-        encodeData: (d) => d,
-      );
+      final json = original.toJson(encodeData: (d) => d);
       final restored = ComponentData<Map<String, int>>.fromJson(
         json,
         decodeData: (j) => j.cast<String, int>(),

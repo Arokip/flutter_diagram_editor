@@ -1,178 +1,123 @@
 # diagram_editor
 
-[![pub package](https://img.shields.io/pub/v/diagram_editor.svg)](https://pub.dev/packages/diagram_editor)
+Build interactive diagram editors with Flutter widgets as nodes. Connect nodes or named ports, edit link bends, and share a typed document between independent views. The package works offline and lets the host application own storage, UI and connection rules.
 
-Flutter library for building interactive diagram editors. Create, connect, and manipulate nodes and links with pan, zoom, and full gesture support.
+[Try the gallery](https://arokip.github.io/fdl_demo_app/) · [Gallery source](https://github.com/Arokip/fdl_demo_app) · [API reference](https://pub.dev/documentation/diagram_editor/latest/) · [Migration guide](MIGRATION.md) · [Extending the editor](doc/design.md)
 
-## Quick Start
+## Start with two nodes
+
+Add `diagram_editor` with `flutter pub add diagram_editor`. Place the editor inside a bounded widget such as a Scaffold body, Expanded or SizedBox. Create the controller in State so the diagram survives parent rebuilds.
 
 ```dart
 import 'package:diagram_editor/diagram_editor.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
-class MyDiagram extends StatelessWidget {
-  MyDiagram({super.key});
-
-  final controller = DiagramController<void, void>();
+class Flow extends StatefulWidget {
+  const Flow({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return DiagramEditor<void, void>(
-      controller: controller,
-      componentBuilder: (context, component) => Container(
-        color: Colors.blue,
-        child: Center(child: Text(component.id)),
-      ),
-      onCanvasTapUp: (details) {
-        controller.addComponent(ComponentData(
-          size: const Size(96, 72),
-          position: controller.fromCanvasCoordinates(details.localPosition),
-        ));
-      },
-      onComponentTap: (id) => controller.removeComponent(id),
-    );
+  State<Flow> createState() => _FlowState();
+}
+
+class _FlowState extends State<Flow> {
+  final diagram = DiagramController<void, void>();
+
+  @override
+  void initState() {
+    super.initState();
+    diagram
+      ..addComponent(ComponentData(id: 'Input', position: const Offset(24, 40)))
+      ..addComponent(ComponentData(id: 'Output', position: const Offset(200, 120)))
+      ..connect(sourceComponentId: 'Input', targetComponentId: 'Output');
+  }
+
+  @override
+  Widget build(BuildContext context) => DiagramEditor<void, void>(
+    controller: diagram,
+    componentBuilder: (_, node) => ColoredBox(
+      color: const Color(0xffc7eddc),
+      child: Center(child: Text(node.id)),
+    ),
+  );
+
+  @override
+  void dispose() {
+    diagram.dispose();
+    super.dispose();
   }
 }
 ```
 
-Pan, zoom, link joints, and link control all work out of the box.
+Drag a node, pan empty space, pinch or scroll to zoom. Long-press a link and drag to add a bend. Custom node gestures can override built-in dragging. A node body can contain text fields, controls or custom painting. See the [complete workflow example](example/main.dart) for editing, history and persistence.
 
-## Type-Safe Custom Data
+## Choose the features your application needs
 
-Use generic type parameters to attach typed data to components and links:
+| Use case | Public entry point |
+| --- | --- |
+| Typed application data | `DiagramController<C, L>`, `ComponentData<C>`, `LinkData<L>`, `setComponentData`, `setLinkData` |
+| Connection rules | Named `ports`, `connectionValidator`, `canConnect`, explicit edge IDs |
+| Shape-aware edges | `LinkAttachment` or custom endpoint aligner, `LinkStyle`, `LinkRouting.orthogonal`, manual joints |
+| Containers | `setComponentParent`, `moveComponentWithChildren`, `removeComponentWithChildren`, z-order controls |
+| Selection and history | Pass a `DiagramEditing(controller)` to `DiagramEditor(editing: ...)`. Use its selected IDs to style nodes. |
+| Keyboard editing | Wrap the editor in `DiagramShortcuts(editing: ..., child: ...)` for delete, select all, arrows, local copy/paste and undo/redo. |
+| Alignment | `DiagramSnap.snapPosition` returns the snapped origin and optional guide coordinates for a custom drag tool. |
+| Automatic arrangement | `controller.applyLayout(const LayeredDiagramLayout())`, or implement `DiagramLayout` for a domain layout. |
+| Overview | Supply the editor's size to `DiagramMinimap`. Use `DiagramController.viewOf(main)` for a second fully interactive editor with an independent camera. |
+| Layers and overlays | Background, foreground, node overlays/underlays, edge widgets and configurable link stacking |
+| Persistence | `serialize`, `deserialize`, `JsonCodec<T>` and `documentChanges` for autosave |
+| Large diagrams | Batch setup with `controller.batch`. Enable `cullOffscreen` for sparse scenes after profiling. |
+
+### Connect named ports
+
+Ports use alignment coordinates relative to the node bounds. Edges retain the port ID across moves, resizes and JSON round trips. Applications can use node data to implement directional or type-specific rules.
 
 ```dart
-class MyNodeData {
-  final Color color;
-  final String label;
-  MyNodeData({required this.color, required this.label});
-}
+final diagram = DiagramController<void, void>(
+  connectionValidator: (source, output, target, input) =>
+      source.id != target.id && output == 'out' && input == 'in',
+);
+diagram
+  ..addComponent(ComponentData(id: 'read', ports: const {'out': Alignment.centerRight}))
+  ..addComponent(ComponentData(
+    id: 'write', position: const Offset(220, 0),
+    ports: const {'in': Alignment.centerLeft},
+  ))
+  ..connect(
+    id: 'pipeline-1', sourceComponentId: 'read', sourcePort: 'out',
+    targetComponentId: 'write', targetPort: 'in', routing: LinkRouting.orthogonal,
+  );
+```
 
-final controller = DiagramController<MyNodeData, void>(
-  componentDataCodec: JsonCodec(
-    encode: (d) => {'color': d.color.toHex(), 'label': d.label},
-    decode: (j) => MyNodeData(
-      color: Color(int.parse(j['color'] as String, radix: 16)),
-      label: j['label'] as String,
-    ),
+Wrap a port widget in `DiagramPortHandle` with its controller, component ID and port name to enable drag-to-connect. Use `canStart` and `canAccept` to distinguish inputs from outputs. Use `canConnect` to highlight valid targets. Orthogonal routing creates right-angle segments between editable anchors. An application can supply its own bend points for obstacle-aware routing.
+
+### Save, restore and observe changes
+
+Define a codec for each non-null payload type you want to save. Keep the resulting JSON in your own file, database or API. The library stores nodes, links and their data. Each view manages its own camera.
+
+```dart
+final diagram = DiagramController<String, void>(
+  componentDataCodec: JsonCodec<String>(
+    encode: (label) => {'label': label},
+    decode: (json) => json['label'] as String,
   ),
 );
-
-// No more casting — data is typed
-controller.addComponent(ComponentData(
-  data: MyNodeData(color: Colors.blue, label: 'Start'),
-  size: const Size(96, 72),
-));
-
-// Access data without casting
-final node = controller.getComponent('id');
-final color = node.data?.color; // Color, not dynamic
+diagram.addComponent(ComponentData(id: 'task', data: 'Review'));
+final json = diagram.serialize();
+diagram.deserialize(json, mode: DiagramImportMode.replace);
 ```
 
-## Connecting Components
+Use `documentChanges.addListener` for document edits and remove the listener when finished. `batch` coalesces synchronous operations into one notification. Replacement loads validate the incoming graph before exchanging it with the current one. Merge mode accepts a self-contained diagram with disjoint IDs.
 
-```dart
-final linkId = controller.connect(
-  sourceComponentId: 'node-1',
-  targetComponentId: 'node-2',
-  linkStyle: LinkStyle(
-    arrowType: ArrowType.arrow,
-    lineWidth: 2,
-    color: Colors.grey,
-  ),
-);
-```
+### Coordinates, views and history
 
-## Configuration
+Positions, sizes, port geometry and saved bend points use diagram coordinates. Convert an editor-local pointer position with `viewportToDiagram`, or project a point with `diagramToViewport`. The convenience delta methods `moveComponent` and `moveSelection` accept viewport pixels. Use `setComponentPosition` to supply an absolute diagram position. Use `fitToDiagram` with the actual viewport size.
 
-```dart
-DiagramEditor<MyNodeData, void>(
-  controller: controller,
-  componentBuilder: (context, data) => MyNodeWidget(data),
+`DiagramEditing` provides bounded snapshot history and a local diagram clipboard. Supply codecs for persistent payloads. Wrap a multi-step command in `editing.transaction(...)` and use `beginTransaction/endTransaction` to group a custom drag. For selection alone choose `historyLimit: 0`. Use one editing instance for the main editing surface. Dispose editing instances and views you own.
 
-  // Canvas config
-  canvasConfig: const CanvasConfig(
-    backgroundColor: Color(0xFFF5F5F5),
-    minScale: 0.2,
-    maxScale: 5.0,
-  ),
+When culling is enabled, offscreen nodes can leave the widget tree. Keep form values in document data or an application-owned model if they should survive unmounting. Use the gallery benchmark on the target device to compare your node widgets and graph density. Benchmark release or profile builds.
 
-  // Link endpoint alignment strategy
-  linkEndpointAlignment: LinkAttachment.oval(),
+## Develop and publish
 
-  // Disable defaults if you want full control
-  enableDefaultPanZoom: true,       // default
-  enableDefaultLinkControl: true,   // default
-  enableDefaultJointControl: true,  // default
+The package requires Flutter 3.41.9 or later and Dart 3.11 or later. Run `flutter pub get`, `flutter analyze`, `flutter test`, and `flutter pub publish --dry-run` from the package root. The [gallery repository](https://github.com/Arokip/fdl_demo_app) contains the platform projects for testing on a phone, desktop or browser. Maintainers can publish the verified package with `flutter pub publish`.
 
-  // Links rendered on top of components
-  linksOnTop: true,                 // default
-
-  // All gesture callbacks
-  onCanvasTapUp: (details) { /* ... */ },
-  onComponentTap: (id) { /* ... */ },
-  onComponentScaleUpdate: (id, details) { /* ... */ },
-  onLinkTap: (id) { /* ... */ },
-
-  // Custom layers
-  backgroundBuilder: (context) => [CustomPaint(painter: GridPainter())],
-  foregroundBuilder: (context) => [/* selection UI, toolbars, etc. */],
-  componentOverlayBuilder: (context, data) => /* resize handles, etc. */,
-);
-```
-
-## Serialization
-
-```dart
-// Save
-final json = controller.serialize();
-
-// Load
-controller.deserialize(json);
-```
-
-Custom data is serialized via the `JsonCodec` passed to the controller.
-
-## API Overview
-
-### DiagramController
-
-The central class managing all diagram state.
-
-| Category | Methods |
-|----------|---------|
-| Components | `addComponent`, `removeComponent`, `moveComponent`, `getComponent`, `componentExists`, `components`, `componentsSorted` |
-| Links | `connect`, `removeLink`, `getLink`, `linkExists`, `links` |
-| Z-order | `bringToFront`, `sendToBack`, `setComponentZOrder` |
-| Parent-child | `setComponentParent`, `removeComponentParent` |
-| Canvas | `setCanvasPosition`, `panCanvas`, `zoomCanvas`, `resetCanvasView`, `fromCanvasCoordinates`, `toCanvasCoordinates` |
-| Joints | `insertLinkJoint`, `removeLinkJoint`, `showLinkJoints`, `hideLinkJoints` |
-| Serialization | `serialize`, `deserialize` |
-
-### Link Endpoint Alignment
-
-| Strategy | Method |
-|----------|--------|
-| Rectangular | `LinkAttachment.rectangular()` (default) |
-| Oval | `LinkAttachment.oval()` |
-| Crystal/Diamond | `LinkAttachment.crystal()` |
-| Center | `LinkAttachment.center()` |
-
-### Link Styles
-
-- **Arrow types:** `none`, `arrow`, `pointedArrow`, `circle`, `centerCircle`, `semiCircle`
-- **Line types:** `solid`, `dashed`, `dotted`
-
-### Built-in Painters
-
-- `GridPainter` — canvas grid background
-- `ComponentHighlightPainter` — selection highlight
-- `DeleteIconPainter` — delete icon overlay
-
-## Migration from v0.x
-
-Key changes:
-- `PolicySet` with mixins -> `DiagramEditor` with callbacks
-- `canvasWriter.model.addComponent(...)` -> `controller.addComponent(...)`
-- `componentData.data as MyType` -> `componentData.data` (typed generics)
-- `provider` dependency removed (uses built-in `ListenableBuilder`)
+Licensed under the [MIT license](LICENSE).

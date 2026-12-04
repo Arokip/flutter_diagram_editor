@@ -4,6 +4,8 @@ import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/model/diagram_data.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:diagram_editor/src/model/link_style.dart';
+// Material is bundled with the minimum supported Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -63,10 +65,7 @@ void main() {
         id: 'l1',
         sourceComponentId: 'c1',
         targetComponentId: 'c2',
-        linkPoints: [
-          const Offset(10, 20),
-          const Offset(100, 200),
-        ],
+        linkPoints: [const Offset(10, 20), const Offset(100, 200)],
         linkStyle: const LinkStyle(
           arrowType: ArrowType.arrow,
           lineType: LineType.dashed,
@@ -74,7 +73,10 @@ void main() {
       );
 
       final diagram = DiagramData<void, void>(
-        components: [],
+        components: [
+          ComponentData(id: 'c1'),
+          ComponentData(id: 'c2'),
+        ],
         links: [link],
       );
 
@@ -105,7 +107,10 @@ void main() {
       );
 
       final diagram = DiagramData<void, Map<String, int>>(
-        components: [],
+        components: [
+          ComponentData(id: 'c1'),
+          ComponentData(id: 'c2'),
+        ],
         links: [link],
       );
 

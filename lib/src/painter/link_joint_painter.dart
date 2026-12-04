@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Paints a link joint (draggable point on a link).
 class LinkJointPainter extends CustomPainter {
@@ -41,9 +41,7 @@ class LinkJointPainter extends CustomPainter {
   @override
   bool hitTest(Offset position) {
     final path = Path()
-      ..addOval(
-        Rect.fromCircle(center: location, radius: scale * radius),
-      );
+      ..addOval(Rect.fromCircle(center: location, radius: scale * radius));
     return path.contains(position);
   }
 }

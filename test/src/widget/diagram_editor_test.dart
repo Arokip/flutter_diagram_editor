@@ -2,6 +2,8 @@ import 'package:diagram_editor/src/controller/canvas_config.dart';
 import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/widget/diagram_editor.dart';
+// Material is bundled with the minimum supported Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -164,10 +166,7 @@ void main() {
     testWidgets('onComponentTap fires with correct id', (tester) async {
       final controller = DiagramController<void, void>()
         ..addComponent(
-          ComponentData<void>(
-            id: 'c1',
-            size: const Size(200, 200),
-          ),
+          ComponentData<void>(id: 'c1', size: const Size(200, 200)),
         );
       String? tappedId;
 
@@ -244,25 +243,26 @@ void main() {
       expect(builtIds.last, 'top');
     });
 
-    testWidgets(
-      'disabling default pan/zoom does not create animation controller',
-      (tester) async {
-        final controller = DiagramController<void, void>();
+    testWidgets('disabling default pan/zoom keeps the camera still', (
+      tester,
+    ) async {
+      final controller = DiagramController<void, void>();
 
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: DiagramEditor<void, void>(
-                controller: controller,
-                componentBuilder: (context, data) => const SizedBox(),
-                enableDefaultPanZoom: false,
-              ),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DiagramEditor<void, void>(
+              controller: controller,
+              componentBuilder: (context, data) => const SizedBox(),
+              enableDefaultPanZoom: false,
             ),
           ),
-        );
+        ),
+      );
 
-        expect(controller.animationController, isNull);
-      },
-    );
+      await tester.dragFrom(const Offset(100, 100), const Offset(80, 40));
+      await tester.pump();
+      expect(controller.canvasPosition, Offset.zero);
+    });
   });
 }

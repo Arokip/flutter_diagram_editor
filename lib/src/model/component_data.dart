@@ -1,206 +1,242 @@
+import 'dart:collection';
+
+import 'package:diagram_editor/src/codec/json_codec.dart';
 import 'package:diagram_editor/src/model/connection.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:meta/meta.dart' show internal;
 import 'package:uuid/uuid.dart';
 
-/// Data for a single component (node) on the diagram canvas.
-///
-/// The type parameter [C] is the type of custom data attached to this
-/// component. Use `void` if no custom data is needed.
+/// Optional application rule applied to prospective connections.
+typedef ConnectionValidator<C> =
+    bool Function(
+      ComponentData<C> source,
+      String? sourcePort,
+      ComponentData<C> target,
+      String? targetPort,
+    );
+
+/// A diagram node in document coordinates, with optional named anchors.
 class ComponentData<C> with ChangeNotifier {
-  /// Creates a new [ComponentData].
   ComponentData({
     String? id,
-    this.position = Offset.zero,
-    this.size = const Size(80, 80),
+    Offset position = Offset.zero,
+    Size size = const Size(80, 80),
     this.minSize = const Size(4, 4),
     this.type,
-    this.data,
-  })  : assert(
-          minSize <= size,
-          'minSize must not exceed size',
-        ),
-        id = id ?? const Uuid().v4();
+    C? data,
+    Map<String, Alignment> ports = const {},
+  }) : id = id ?? const Uuid().v4(),
+       _position = position,
+       _size = size,
+       _data = data,
+       ports = Map.unmodifiable(ports) {
+    if (this.id.trim().isEmpty) throw ArgumentError.value(this.id, 'id');
+    if (!position.isFinite) throw ArgumentError.value(position, 'position');
+    if (!minSize.isFinite || minSize.width < 0 || minSize.height < 0) {
+      throw ArgumentError.value(minSize, 'minSize');
+    }
+    _checkSize(size);
+    for (final entry in ports.entries) {
+      if (entry.key.trim().isEmpty ||
+          !entry.value.x.isFinite ||
+          !entry.value.y.isFinite) {
+        throw ArgumentError.value(entry, 'ports');
+      }
+    }
+  }
 
-  /// Deserializes a [ComponentData] from JSON.
-  ///
-  /// If [decodeData] is provided, it will be used to decode the
-  /// `dynamic_data` field into a typed [C] value.
-  ComponentData.fromJson(
+  factory ComponentData.fromJson(
     Map<String, dynamic> json, {
     C Function(Map<String, dynamic> json)? decodeData,
-  })  : id = json['id'] as String,
-        position = Offset(
-          ((json['position'] as List)[0] as num).toDouble(),
-          ((json['position'] as List)[1] as num).toDouble(),
-        ),
-        size = Size(
-          ((json['size'] as List)[0] as num).toDouble(),
-          ((json['size'] as List)[1] as num).toDouble(),
-        ),
-        minSize = Size(
-          ((json['min_size'] as List)[0] as num).toDouble(),
-          ((json['min_size'] as List)[1] as num).toDouble(),
-        ),
-        type = json['type'] as String?,
-        zOrder = json['z_order'] as int,
-        parentId = json['parent_id'] as String?,
-        data = json['dynamic_data'] != null && decodeData != null
-            ? decodeData(
-                json['dynamic_data'] as Map<String, dynamic>,
-              )
-            : null {
-    childrenIds.addAll(
-      (json['children_ids'] as List).cast<String>(),
+  }) {
+    final position = _pair(json['position']);
+    final size = _pair(json['size']);
+    final minimum = _pair(json['min_size']);
+    final rawPorts = json['ports'] as Map<String, dynamic>? ?? {};
+    final result =
+        ComponentData<C>(
+            id: json['id'] as String,
+            position: Offset(position.$1, position.$2),
+            size: Size(size.$1, size.$2),
+            minSize: Size(minimum.$1, minimum.$2),
+            type: json['type'] as String?,
+            ports: rawPorts.map((name, value) {
+              final xy = _pair(value);
+              return MapEntry(name, Alignment(xy.$1, xy.$2));
+            }),
+            data: JsonCodec.decodeValue<C>(
+              json['dynamic_data'],
+              decodeData,
+              'componentDataCodec',
+            ),
+          )
+          .._zOrder = json['z_order'] as int
+          .._index.parentId = json['parent_id'] as String?;
+    result._index.children.addAll(
+      (json['children_ids'] as List? ?? []).cast<String>(),
     );
-    connections.addAll(
-      (json['connections'] as List).map(
-        (connectionJson) => Connection.fromJson(
-          connectionJson as Map<String, dynamic>,
-        ),
-      ),
-    );
+    for (final value in json['connections'] as List? ?? []) {
+      result.addConnection(Connection.fromJson(value as Map<String, dynamic>));
+    }
+    return result;
   }
 
-  /// Unique id of this component.
+  static (double, double) _pair(Object? value) {
+    if (value is! List || value.length != 2) {
+      throw const FormatException('Expected a coordinate pair');
+    }
+    return ((value[0] as num).toDouble(), (value[1] as num).toDouble());
+  }
+
   final String id;
-
-  /// Position on the canvas.
-  Offset position;
-
-  /// Size of the component.
-  Size size;
-
-  /// Minimal size of a component.
-  ///
-  /// When [resizeDelta] is called the size will not go under this value.
   final Size minSize;
-
-  /// Component type to distinguish components.
-  ///
-  /// You can use it to distinguish what [data] type this component has.
   final String? type;
 
-  /// Determines the visual stacking order. Higher value means on top.
-  int zOrder = 0;
+  /// Named anchors in Flutter alignment coordinates, relative to the node.
+  final Map<String, Alignment> ports;
 
-  /// Assigned parent to this component for hierarchical layouts.
-  ///
-  /// Functions such as `moveComponentWithChildren` work with this property.
-  String? parentId;
-
-  /// List of child component ids for hierarchical layouts.
-  final List<String> childrenIds = [];
-
-  /// Defines which links are connected to this component.
-  final List<Connection> connections = [];
-
-  /// Type-safe custom data for this component.
-  final C? data;
-
-  /// Notifies listeners that this component has changed.
-  ///
-  /// Called automatically by mutation methods like [move] or [setSize].
-  void updateComponent() {
+  Offset _position;
+  Offset get position => _position;
+  set position(Offset value) {
+    if (!value.isFinite) throw ArgumentError.value(value, 'position');
+    if (_position == value) return;
+    _position = value;
     notifyListeners();
   }
 
-  /// Translates the component by [offset].
-  void move(Offset offset) {
-    position += offset;
+  Size _size;
+  Size get size => _size;
+  set size(Size value) {
+    _checkSize(value);
+    if (_size == value) return;
+    _size = value;
     notifyListeners();
   }
 
-  /// Sets the absolute [position] of the component.
-  void setPosition(Offset position) {
-    this.position = position;
+  void _checkSize(Size value) {
+    if (!value.isFinite ||
+        value.width < minSize.width ||
+        value.height < minSize.height) {
+      throw ArgumentError.value(value, 'size', 'Must be finite and >= minSize');
+    }
+  }
+
+  int _zOrder = 0;
+  int get zOrder => _zOrder;
+  set zOrder(int value) {
+    if (_zOrder == value) return;
+    _zOrder = value;
     notifyListeners();
   }
 
-  /// Adds a [connection] to this component.
-  void addConnection(Connection connection) {
-    connections.add(connection);
+  C? _data;
+  C? get data => _data;
+  set data(C? value) {
+    _data = value;
+    notifyListeners();
   }
 
-  /// Removes the connection with the given [linkId].
-  void removeConnection(String linkId) {
-    connections.removeWhere((conn) => conn.linkId == linkId);
+  ComponentIndex _index = ComponentIndex();
+  bool _attached = false;
+  String? get parentId => _index.parentId;
+  List<String> get childrenIds => UnmodifiableListView(_index.children);
+  List<Connection> get connections => UnmodifiableListView(_index.connections);
+
+  ComponentIndex get _detachedIndex {
+    if (_attached) {
+      throw StateError(
+        'Use the diagram controller to edit attached relationships',
+      );
+    }
+    return _index;
   }
 
-  /// Changes the component's size by [deltaSize].
-  ///
-  /// The resulting size will not be smaller than [minSize].
+  /// Transfers exclusive ownership of the relationship indexes to a document.
+  @internal
+  ComponentIndex attachToDocument() {
+    final index = _detachedIndex;
+    _attached = true;
+    return index;
+  }
+
+  @internal
+  void detachFromDocument(ComponentIndex index) {
+    if (!identical(index, _index)) throw StateError('Component owner mismatch');
+    _attached = false;
+    _index = ComponentIndex();
+  }
+
+  /// Signals a mutation made inside an application-owned payload.
+  void updateComponent() => notifyListeners();
+
+  void move(Offset offset) => position += offset;
+  // Maintains the method form used by existing editors.
+  // ignore: use_setters_to_change_properties
+  void setPosition(Offset position) => this.position = position;
+
   void resizeDelta(Offset deltaSize) {
-    var tempSize = size + deltaSize;
-    if (tempSize.width < minSize.width) {
-      tempSize = Size(minSize.width, tempSize.height);
-    }
-    if (tempSize.height < minSize.height) {
-      tempSize = Size(tempSize.width, minSize.height);
-    }
-    size = tempSize;
-    notifyListeners();
-  }
-
-  /// Sets the component's size to [size].
-  void setSize(Size size) {
-    this.size = size;
-    notifyListeners();
-  }
-
-  /// Returns the offset position on this component from [alignment].
-  ///
-  /// [Alignment.topLeft] returns [Offset.zero].
-  /// [Alignment.center] returns the center coordinates.
-  /// [Alignment.bottomRight] returns offset equal to the component's size.
-  Offset getPointOnComponent(Alignment alignment) {
-    return Offset(
-      size.width * ((alignment.x + 1) / 2),
-      size.height * ((alignment.y + 1) / 2),
+    if (!deltaSize.isFinite) throw ArgumentError.value(deltaSize, 'deltaSize');
+    size = Size(
+      (size.width + deltaSize.dx).clamp(minSize.width, double.infinity),
+      (size.height + deltaSize.dy).clamp(minSize.height, double.infinity),
     );
   }
 
-  /// Sets the component's parent id.
+  // Maintains the method form used by existing editors.
   // ignore: use_setters_to_change_properties
-  void setParent(String parentId) {
-    this.parentId = parentId;
-  }
+  void setSize(Size size) => this.size = size;
 
-  /// Removes the parent id from this component.
-  void removeParent() {
-    parentId = null;
-  }
+  Offset getPointOnComponent(Alignment alignment) => alignment.alongSize(size);
 
-  /// Adds a child component id.
-  void addChild(String childId) {
-    childrenIds.add(childId);
-  }
+  /// Standalone index helpers. For attached nodes use the controller so both
+  /// endpoints and parent/child indexes stay consistent.
+  void addConnection(Connection connection) =>
+      _detachedIndex.connections.add(connection);
+  void removeConnection(String linkId) =>
+      _detachedIndex.removeConnection(linkId);
+  // Retains the 1.x standalone parent helper.
+  // ignore: use_setters_to_change_properties
+  void setParent(String parentId) => _detachedIndex.parentId = parentId;
+  void removeParent() => _detachedIndex.parentId = null;
+  void addChild(String childId) => _detachedIndex.children.add(childId);
+  void removeChild(String childId) => _detachedIndex.children.remove(childId);
 
-  /// Removes a child component id.
-  void removeChild(String childId) {
-    childrenIds.remove(childId);
+  @internal
+  void clearRelationshipIndexes() {
+    _detachedIndex.children.clear();
+    _detachedIndex.connections.clear();
   }
 
   @override
   String toString() => 'ComponentData($id), position: $position';
 
-  /// Serializes this component to JSON.
-  ///
-  /// If [encodeData] is provided, it will be used to serialize the [data]
-  /// field. Otherwise, the `dynamic_data` key will be `null`.
   Map<String, dynamic> toJson({
     Map<String, dynamic> Function(C value)? encodeData,
-  }) =>
-      {
-        'id': id,
-        'position': [position.dx, position.dy],
-        'size': [size.width, size.height],
-        'min_size': [minSize.width, minSize.height],
-        'type': type,
-        'z_order': zOrder,
-        'parent_id': parentId,
-        'children_ids': childrenIds,
-        'connections': connections.map((c) => c.toJson()).toList(),
-        'dynamic_data':
-            data != null && encodeData != null ? encodeData(data as C) : null,
-      };
+  }) => {
+    'id': id,
+    'position': [position.dx, position.dy],
+    'size': [size.width, size.height],
+    'min_size': [minSize.width, minSize.height],
+    'type': type,
+    'z_order': zOrder,
+    'parent_id': parentId,
+    'children_ids': childrenIds,
+    'connections': connections.map((c) => c.toJson()).toList(),
+    'ports': ports.map((key, value) => MapEntry(key, [value.x, value.y])),
+    'dynamic_data': JsonCodec.encodeValue<C>(
+      data,
+      encodeData,
+      'componentDataCodec',
+    ),
+  };
+}
+
+/// Writable relationship indexes exclusively held by the owning document.
+@internal
+class ComponentIndex {
+  String? parentId;
+  final List<String> children = [];
+  final List<Connection> connections = [];
+  void removeConnection(String linkId) =>
+      connections.removeWhere((connection) => connection.linkId == linkId);
 }

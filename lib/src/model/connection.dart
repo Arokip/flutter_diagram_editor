@@ -1,25 +1,23 @@
 /// Represents a connection between a component and a link.
 sealed class Connection {
-  const Connection({
-    required this.linkId,
-    required this.otherComponentId,
-  });
+  const Connection({required this.linkId, required this.otherComponentId});
 
   /// Deserializes a [Connection] from JSON.
   factory Connection.fromJson(Map<String, dynamic> json) {
-    return switch (json['direction'] as String) {
-      'out' => OutgoingConnection(
-          linkId: json['link_id'] as String,
-          otherComponentId: json['other_component_id'] as String,
-        ),
-      'in' => IncomingConnection(
-          linkId: json['link_id'] as String,
-          otherComponentId: json['other_component_id'] as String,
-        ),
+    final id = (json['link_id'] ?? json['connection_id']) as String;
+    return switch (json['direction'] ?? json['type']) {
+      'out' || 0 => OutgoingConnection(
+        linkId: id,
+        otherComponentId: json['other_component_id'] as String,
+      ),
+      'in' || 1 => IncomingConnection(
+        linkId: id,
+        otherComponentId: json['other_component_id'] as String,
+      ),
       _ => throw ArgumentError(
-          'Unknown connection direction: '
-          '${json['direction']}',
-        ),
+        'Unknown connection direction: '
+        '${json['direction']}',
+      ),
     };
   }
 
@@ -34,13 +32,13 @@ sealed class Connection {
 
   /// Serializes this connection to JSON.
   Map<String, dynamic> toJson() => {
-        'direction': switch (this) {
-          OutgoingConnection() => 'out',
-          IncomingConnection() => 'in',
-        },
-        'link_id': linkId,
-        'other_component_id': otherComponentId,
-      };
+    'direction': switch (this) {
+      OutgoingConnection() => 'out',
+      IncomingConnection() => 'in',
+    },
+    'link_id': linkId,
+    'other_component_id': otherComponentId,
+  };
 }
 
 /// A connection from this component to another (outgoing link).

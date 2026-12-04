@@ -1,6 +1,8 @@
 import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/widget/component_widget.dart';
+// Material is bundled with the minimum supported Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -95,10 +97,7 @@ void main() {
     testWidgets('onComponentTap fires with id', (tester) async {
       final controller = DiagramController<void, void>()
         ..addComponent(
-          ComponentData<void>(
-            id: 'c1',
-            size: const Size(200, 200),
-          ),
+          ComponentData<void>(id: 'c1', size: const Size(200, 200)),
         );
       final componentData = controller.getComponent('c1');
       String? tappedId;
@@ -137,10 +136,7 @@ void main() {
     testWidgets('renders overlay when builder provided', (tester) async {
       final controller = DiagramController<void, void>()
         ..addComponent(
-          ComponentData<void>(
-            id: 'c1',
-            size: const Size(100, 100),
-          ),
+          ComponentData<void>(id: 'c1', size: const Size(100, 100)),
         );
       final componentData = controller.getComponent('c1');
 

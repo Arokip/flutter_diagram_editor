@@ -1,205 +1,301 @@
-import 'package:diagram_editor/src/model/link_style.dart';
-import 'package:diagram_editor/src/util/vector_utils.dart';
-import 'package:flutter/material.dart';
+import 'dart:collection';
 
-/// Data for a single link (edge) on the diagram canvas.
-///
-/// The type parameter [L] is the type of custom data attached to this
-/// link. Use `void` if no custom data is needed.
+import 'package:diagram_editor/src/codec/json_codec.dart';
+
+import 'package:diagram_editor/src/model/link_style.dart';
+import 'package:flutter/widgets.dart';
+
+/// Connects editable anchors directly or with right-angle bends.
+enum LinkRouting { direct, orthogonal }
+
+/// A directed edge. Endpoints and manual joints are stored in document space.
 class LinkData<L> with ChangeNotifier {
-  /// Creates a new [LinkData].
   LinkData({
     required this.id,
     required this.sourceComponentId,
     required this.targetComponentId,
-    required this.linkPoints,
+    required List<Offset> linkPoints,
+    this.sourcePort,
+    this.targetPort,
+    this.routing = LinkRouting.direct,
     LinkStyle? linkStyle,
-    this.data,
-  }) : linkStyle = linkStyle ?? const LinkStyle();
+    L? data,
+  }) : _points = List.of(linkPoints),
+       _linkStyle = linkStyle ?? const LinkStyle(),
+       _data = data {
+    if (id.trim().isEmpty) throw ArgumentError.value(id, 'id');
+    if (_points.length < 2 || _points.any((p) => !p.isFinite)) {
+      throw ArgumentError.value(
+        linkPoints,
+        'linkPoints',
+        'Expected at least two finite points',
+      );
+    }
+    _linkStyle.validate();
+  }
 
-  /// Deserializes a [LinkData] from JSON.
-  ///
-  /// If [decodeData] is provided, it will be used to decode the
-  /// `dynamic_data` field into a typed [L] value.
-  LinkData.fromJson(
+  factory LinkData.fromJson(
     Map<String, dynamic> json, {
     L Function(Map<String, dynamic> json)? decodeData,
-  })  : id = json['id'] as String,
-        sourceComponentId = json['source_component_id'] as String,
-        targetComponentId = json['target_component_id'] as String,
-        linkStyle = LinkStyle.fromJson(
-          json['link_style'] as Map<String, dynamic>,
-        ),
-        linkPoints = (json['link_points'] as List)
-            .map(
-              (point) => Offset(
-                ((point as List)[0] as num).toDouble(),
-                (point[1] as num).toDouble(),
-              ),
-            )
-            .toList(),
-        data = json['dynamic_data'] != null && decodeData != null
-            ? decodeData(
-                json['dynamic_data'] as Map<String, dynamic>,
-              )
-            : null;
+  }) => LinkData<L>(
+    id: json['id'] as String,
+    sourceComponentId: json['source_component_id'] as String,
+    targetComponentId: json['target_component_id'] as String,
+    sourcePort: json['source_port'] as String?,
+    targetPort: json['target_port'] as String?,
+    routing: LinkRouting.values.byName(json['routing'] as String? ?? 'direct'),
+    linkStyle: LinkStyle.fromJson(json['link_style'] as Map<String, dynamic>),
+    linkPoints: (json['link_points'] as List).map((value) {
+      if (value is! List || value.length != 2) {
+        throw const FormatException('Expected a link coordinate pair');
+      }
+      return Offset((value[0] as num).toDouble(), (value[1] as num).toDouble());
+    }).toList(),
+    data: JsonCodec.decodeValue<L>(
+      json['dynamic_data'],
+      decodeData,
+      'linkDataCodec',
+    ),
+  );
 
-  /// Unique link id.
   final String id;
-
-  /// Id of the source component.
   final String sourceComponentId;
-
-  /// Id of the target component.
   final String targetComponentId;
+  final String? sourcePort;
+  final String? targetPort;
+  final LinkRouting routing;
+  final List<Offset> _points;
 
-  /// Visual style of this link.
-  final LinkStyle linkStyle;
+  /// Endpoint and user-placed joint coordinates, excluding automatic bends.
+  late final List<Offset> linkPoints = UnmodifiableListView(_points);
 
-  /// Points from which the link is drawn on canvas.
-  ///
-  /// First and last points lie on the source and target components.
-  final List<Offset> linkPoints;
+  Offset? _elbow(Offset a, Offset b) =>
+      routing == LinkRouting.orthogonal && a.dx != b.dx && a.dy != b.dy
+      ? Offset(b.dx, a.dy)
+      : null;
 
-  /// Whether this link's joints are currently visible.
-  bool areJointsVisible = false;
-
-  /// Type-safe custom data for this link.
-  L? data;
-
-  /// Notifies listeners that this link has changed.
-  void updateLink() {
-    notifyListeners();
-  }
-
-  /// Sets the position of the first point (on the source component).
-  void setStart(Offset start) {
-    linkPoints[0] = start;
-    notifyListeners();
-  }
-
-  /// Sets the position of the last point (on the target component).
-  void setEnd(Offset end) {
-    linkPoints[linkPoints.length - 1] = end;
-    notifyListeners();
-  }
-
-  /// Sets both the start and end points.
-  void setEndpoints(Offset start, Offset end) {
-    linkPoints[0] = start;
-    linkPoints[linkPoints.length - 1] = end;
-    notifyListeners();
-  }
-
-  /// Returns an unmodifiable view of all link points.
-  List<Offset> getLinkPoints() => List.unmodifiable(linkPoints);
-
-  /// Inserts a new middle point at [position] at the given [index].
-  ///
-  /// [index] is the segment index (starting from 1).
-  void insertMiddlePoint(Offset position, int index) {
-    assert(index > 0, 'index must be greater than 0');
-    assert(
-      index < linkPoints.length,
-      'index must be less than linkPoints.length',
-    );
-    linkPoints.insert(index, position);
-    notifyListeners();
-  }
-
-  /// Sets the position of a middle point at [index].
-  ///
-  /// Middle points are indexed from 1.
-  void setMiddlePointPosition(Offset position, int index) {
-    linkPoints[index] = position;
-    notifyListeners();
-  }
-
-  /// Moves a middle point at [index] by [offset].
-  ///
-  /// Middle points are indexed from 1.
-  void moveMiddlePoint(Offset offset, int index) {
-    linkPoints[index] += offset;
-    notifyListeners();
-  }
-
-  /// Removes the middle point at [index].
-  ///
-  /// Middle points are indexed from 1.
-  void removeMiddlePoint(int index) {
-    assert(
-      linkPoints.length > 2,
-      'cannot remove point when only 2 remain',
-    );
-    assert(index > 0, 'index must be greater than 0');
-    assert(
-      index < linkPoints.length - 1,
-      'index must be less than linkPoints.length - 1',
-    );
-    linkPoints.removeAt(index);
-    notifyListeners();
-  }
-
-  /// Moves all middle points by [offset].
-  void moveAllMiddlePoints(Offset offset) {
-    for (var i = 1; i < linkPoints.length - 1; i++) {
-      linkPoints[i] += offset;
+  Rect? _loopBounds;
+  List<Offset>? get _loopRoute {
+    final bounds = _loopBounds;
+    if (bounds == null || _points.length != 2) return null;
+    final start = _points.first;
+    final end = _points.last;
+    final outer = bounds.inflate(24);
+    // Clockwise order starting on the top edge.
+    int side(Offset p) {
+      final delta = p - bounds.center;
+      if (delta.dx.abs() * bounds.height >= delta.dy.abs() * bounds.width) {
+        return delta.dx >= 0 ? 1 : 3;
+      }
+      return delta.dy >= 0 ? 2 : 0;
     }
+
+    Offset project(int side, Offset p) => switch (side) {
+      0 => Offset(p.dx, outer.top),
+      1 => Offset(outer.right, p.dy),
+      2 => Offset(p.dx, outer.bottom),
+      _ => Offset(outer.left, p.dy),
+    };
+    final from = side(start);
+    final to = side(end);
+    final departure = project(from, start);
+    final arrival = project(to, end);
+    if (start == end) {
+      final tangent = from.isEven ? const Offset(24, 0) : const Offset(0, -24);
+      return [start, departure, departure + tangent, end + tangent, end];
+    }
+    final corners = [
+      outer.topRight,
+      outer.bottomRight,
+      outer.bottomLeft,
+      outer.topLeft,
+    ];
+    final steps = (to - from) % 4;
+    return [
+      start,
+      departure,
+      if (steps == 3)
+        corners[to]
+      else
+        for (var i = 0; i < steps; i++) corners[(from + i) % 4],
+      arrival,
+      end,
+    ];
+  }
+
+  /// The polyline to draw, including any bends generated by orthogonal routing.
+  List<Offset> get routedPoints {
+    final loop = _loopRoute;
+    if (loop != null) return loop;
+    if (routing == LinkRouting.direct) return linkPoints;
+    return [
+      _points.first,
+      for (var i = 1; i < _points.length; i++) ...[
+        if (_elbow(_points[i - 1], _points[i]) case final bend?) bend,
+        _points[i],
+      ],
+    ];
+  }
+
+  LinkStyle _linkStyle;
+  LinkStyle get linkStyle => _linkStyle;
+  set linkStyle(LinkStyle value) {
+    value.validate();
+    if (_linkStyle == value) return;
+    _linkStyle = value;
+    updateLink();
+  }
+
+  L? _data;
+  L? get data => _data;
+  set data(L? value) {
+    _data = value;
+    updateLink();
+  }
+
+  bool _areJointsVisible = false;
+  bool get areJointsVisible => _areJointsVisible;
+
+  /// Changes only for persistent edits, excluding joint-handle visibility.
+  int get revision => _revision;
+  int _revision = 0;
+
+  /// Tracks edits that require the document to realign border anchors.
+  int get jointRevision => _jointRevision;
+  int _jointRevision = 0;
+
+  void _jointsChanged() {
+    _jointRevision++;
+    updateLink();
+  }
+
+  void updateLink() {
+    _revision++;
     notifyListeners();
   }
 
-  /// Returns the index of the link segment at the given [position],
-  /// or `null` if none.
-  ///
-  /// Segments are indexed from 1.
+  void _requireFinite(Offset point) {
+    if (!point.isFinite) throw ArgumentError.value(point, 'point');
+  }
+
+  void setStart(Offset start) => setEndpoints(start, _points.last);
+  void setEnd(Offset end) => setEndpoints(_points.first, end);
+
+  void setEndpoints(Offset start, Offset end, {Rect? loopBounds}) {
+    _requireFinite(start);
+    _requireFinite(end);
+    final bounds = loopBounds ?? _loopBounds;
+    if (_points.first == start &&
+        _points.last == end &&
+        _loopBounds == bounds) {
+      return;
+    }
+    _loopBounds = bounds;
+    _points[0] = start;
+    _points[_points.length - 1] = end;
+    updateLink();
+  }
+
+  List<Offset> getLinkPoints() => List.unmodifiable(_points);
+
+  /// Inserts at a one-based segment index. Automatic bends are not joints.
+  void insertMiddlePoint(Offset position, int index) {
+    RangeError.checkValueInInterval(index, 1, _points.length - 1, 'index');
+    _requireFinite(position);
+    _points.insert(index, position);
+    _jointsChanged();
+  }
+
+  void _checkJointIndex(int index) =>
+      RangeError.checkValueInInterval(index, 1, _points.length - 2, 'index');
+
+  void setMiddlePointPosition(Offset position, int index) {
+    _checkJointIndex(index);
+    _requireFinite(position);
+    _points[index] = position;
+    _jointsChanged();
+  }
+
+  void moveMiddlePoint(Offset offset, int index) {
+    _checkJointIndex(index);
+    setMiddlePointPosition(_points[index] + offset, index);
+  }
+
+  void removeMiddlePoint(int index) {
+    _checkJointIndex(index);
+    _points.removeAt(index);
+    _jointsChanged();
+  }
+
+  void moveAllMiddlePoints(Offset offset) {
+    if (_points.length == 2) return;
+    final moved =
+        _points.skip(1).take(_points.length - 2).map((p) => p + offset).toList()
+          ..forEach(_requireFinite);
+    _points.setAll(1, moved);
+    _jointsChanged();
+  }
+
+  /// Finds the editable segment beneath a viewport point, including its bend.
   int? determineLinkSegmentIndex(
     Offset position,
     Offset canvasPosition,
     double canvasScale,
   ) {
-    for (var i = 0; i < linkPoints.length - 1; i++) {
-      final point1 = linkPoints[i] * canvasScale + canvasPosition;
-      final point2 = linkPoints[i + 1] * canvasScale + canvasPosition;
+    final local = (position - canvasPosition) / canvasScale;
+    final tolerance = linkStyle.lineWidth + 5;
+    bool hits(Offset a, Offset b) {
+      final delta = b - a;
+      final length2 = delta.distanceSquared;
+      if (length2 == 0) return (local - a).distance <= tolerance;
+      final fromStart = local - a;
+      final fraction =
+          ((fromStart.dx * delta.dx + fromStart.dy * delta.dy) / length2).clamp(
+            0,
+            1,
+          );
+      return (local - (a + delta * fraction.toDouble())).distance <= tolerance;
+    }
 
-      final rect = VectorUtils.getRectAroundLine(
-        point1,
-        point2,
-        canvasScale * (linkStyle.lineWidth + 5),
-      );
-
-      if (rect.contains(position)) {
-        return i + 1;
+    final loop = _loopRoute;
+    if (loop != null) {
+      for (var i = 1; i < loop.length; i++) {
+        if (hits(loop[i - 1], loop[i])) return 1;
       }
+      return null;
+    }
+    for (var i = 1; i < _points.length; i++) {
+      final a = _points[i - 1];
+      final b = _points[i];
+      final bend = _elbow(a, b);
+      if (hits(a, bend ?? b) || (bend != null && hits(bend, b))) return i;
     }
     return null;
   }
 
-  /// Makes all link joints visible.
   void showJoints() {
-    areJointsVisible = true;
+    if (_areJointsVisible) return;
+    _areJointsVisible = true;
     notifyListeners();
   }
 
-  /// Hides all link joints.
   void hideJoints() {
-    areJointsVisible = false;
+    if (!_areJointsVisible) return;
+    _areJointsVisible = false;
     notifyListeners();
   }
 
-  /// Serializes this link to JSON.
-  ///
-  /// If [encodeData] is provided, it will be used to serialize the [data]
-  /// field.
   Map<String, dynamic> toJson({
     Map<String, dynamic> Function(L value)? encodeData,
-  }) =>
-      {
-        'id': id,
-        'source_component_id': sourceComponentId,
-        'target_component_id': targetComponentId,
-        'link_style': linkStyle.toJson(),
-        'link_points': linkPoints.map((point) => [point.dx, point.dy]).toList(),
-        'dynamic_data':
-            data != null && encodeData != null ? encodeData(data as L) : null,
-      };
+  }) => {
+    'id': id,
+    'source_component_id': sourceComponentId,
+    'target_component_id': targetComponentId,
+    'source_port': sourcePort,
+    'target_port': targetPort,
+    'routing': routing.name,
+    'link_style': linkStyle.toJson(),
+    'link_points': _points.map((point) => [point.dx, point.dy]).toList(),
+    'dynamic_data': JsonCodec.encodeValue<L>(data, encodeData, 'linkDataCodec'),
+  };
 }

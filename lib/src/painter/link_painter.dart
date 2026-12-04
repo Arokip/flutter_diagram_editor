@@ -1,7 +1,7 @@
 import 'package:diagram_editor/src/model/link_style.dart';
 import 'package:diagram_editor/src/util/vector_utils.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Paints a link (line with arrowheads) on the canvas.
 class LinkPainter extends CustomPainter {
@@ -9,7 +9,10 @@ class LinkPainter extends CustomPainter {
     required this.linkPoints,
     required this.scale,
     required this.linkStyle,
+    required this.segmentHitTest,
   });
+
+  final bool Function(Offset point)? segmentHitTest;
 
   /// The points that define the link's path.
   final List<Offset> linkPoints;
@@ -111,23 +114,5 @@ class LinkPainter extends CustomPainter {
   }
 
   @override
-  bool hitTest(Offset position) {
-    return _makeWiderLinePath(scale * (5 + linkStyle.lineWidth))
-        .contains(position);
-  }
-
-  Path _makeWiderLinePath(double hitAreaWidth) {
-    final path = Path();
-    for (var i = 0; i < linkPoints.length - 1; i++) {
-      path.addPath(
-        VectorUtils.getRectAroundLine(
-          linkPoints[i],
-          linkPoints[i + 1],
-          hitAreaWidth,
-        ),
-        Offset.zero,
-      );
-    }
-    return path;
-  }
+  bool hitTest(Offset position) => segmentHitTest?.call(position) ?? false;
 }

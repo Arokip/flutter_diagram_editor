@@ -77,10 +77,7 @@ void main() {
         'link_id': 'link-1',
         'other_component_id': 'comp-2',
       };
-      expect(
-        () => Connection.fromJson(json),
-        throwsA(isA<ArgumentError>()),
-      );
+      expect(() => Connection.fromJson(json), throwsA(isA<ArgumentError>()));
     });
   });
 }

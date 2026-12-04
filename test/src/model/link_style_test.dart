@@ -1,4 +1,6 @@
 import 'package:diagram_editor/src/model/link_style.dart';
+// Material is bundled with the minimum supported Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,23 +24,13 @@ void main() {
 
     test('getEndShortening returns positive for arrow types', () {
       const style = LinkStyle(arrowSize: 10);
-      expect(
-        style.getEndShortening(ArrowType.arrow),
-        greaterThan(0),
-      );
-      expect(
-        style.getEndShortening(ArrowType.pointedArrow),
-        greaterThan(0),
-      );
+      expect(style.getEndShortening(ArrowType.arrow), greaterThan(0));
+      expect(style.getEndShortening(ArrowType.pointedArrow), greaterThan(0));
     });
 
     test('getLinePath returns non-empty path for solid', () {
       const style = LinkStyle();
-      final path = style.getLinePath(
-        Offset.zero,
-        const Offset(100, 0),
-        1,
-      );
+      final path = style.getLinePath(Offset.zero, const Offset(100, 0), 1);
       // A horizontal line has width > 0 even if height is 0
       expect(path.getBounds().width, greaterThan(0));
     });
@@ -141,21 +133,13 @@ void main() {
   group('LinkStyle line types', () {
     test('dashed line path is non-empty', () {
       const style = LinkStyle(lineType: LineType.dashed);
-      final path = style.getLinePath(
-        Offset.zero,
-        const Offset(100, 100),
-        1,
-      );
+      final path = style.getLinePath(Offset.zero, const Offset(100, 100), 1);
       expect(path.getBounds().width, greaterThan(0));
     });
 
     test('dotted line path is non-empty', () {
       const style = LinkStyle(lineType: LineType.dotted);
-      final path = style.getLinePath(
-        Offset.zero,
-        const Offset(100, 100),
-        1,
-      );
+      final path = style.getLinePath(Offset.zero, const Offset(100, 100), 1);
       expect(path.getBounds().width, greaterThan(0));
     });
 

@@ -3,16 +3,20 @@ import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:diagram_editor/src/widget/component_widget.dart';
 import 'package:diagram_editor/src/widget/link_widget.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Internal canvas widget that renders all components and links.
 class DiagramCanvas<C, L> extends StatelessWidget {
   const DiagramCanvas({
     required this.controller,
     required this.componentBuilder,
+    required this.repaintKey,
+    required this.cullOffscreen,
+    required this.cullMargin,
     super.key,
-    this.animationController,
+    this.onLinkPointerDown,
     this.componentOverlayBuilder,
     this.componentUnderlayBuilder,
     this.linkWidgetBuilder,
@@ -67,17 +71,20 @@ class DiagramCanvas<C, L> extends StatelessWidget {
   });
 
   final DiagramController<C, L> controller;
-  final AnimationController? animationController;
+  final GlobalKey repaintKey;
+  final bool cullOffscreen;
+  final double cullMargin;
+  final void Function(String id, Offset point)? onLinkPointerDown;
 
   // Builders
   final Widget Function(BuildContext context, ComponentData<C> data)
-      componentBuilder;
+  componentBuilder;
   final Widget Function(BuildContext context, ComponentData<C> data)?
-      componentOverlayBuilder;
+  componentOverlayBuilder;
   final Widget Function(BuildContext context, ComponentData<C> data)?
-      componentUnderlayBuilder;
+  componentUnderlayBuilder;
   final Widget Function(BuildContext context, LinkData<L> data)?
-      linkWidgetBuilder;
+  linkWidgetBuilder;
   final List<Widget> Function(BuildContext context)? backgroundBuilder;
   final List<Widget> Function(BuildContext context)? foregroundBuilder;
 
@@ -88,7 +95,7 @@ class DiagramCanvas<C, L> extends StatelessWidget {
   final VoidCallback? onCanvasLongPress;
   final void Function(LongPressStartDetails details)? onCanvasLongPressStart;
   final void Function(LongPressMoveUpdateDetails details)?
-      onCanvasLongPressMoveUpdate;
+  onCanvasLongPressMoveUpdate;
   final void Function(LongPressEndDetails details)? onCanvasLongPressEnd;
   final VoidCallback? onCanvasLongPressUp;
   final void Function(ScaleStartDetails details)? onCanvasScaleStart;
@@ -102,19 +109,19 @@ class DiagramCanvas<C, L> extends StatelessWidget {
   final void Function(String id, TapUpDetails details)? onComponentTapUp;
   final void Function(String id)? onComponentLongPress;
   final void Function(String id, LongPressStartDetails details)?
-      onComponentLongPressStart;
+  onComponentLongPressStart;
   final void Function(String id, LongPressMoveUpdateDetails details)?
-      onComponentLongPressMoveUpdate;
+  onComponentLongPressMoveUpdate;
   final void Function(String id, LongPressEndDetails details)?
-      onComponentLongPressEnd;
+  onComponentLongPressEnd;
   final void Function(String id)? onComponentLongPressUp;
   final void Function(String id, ScaleStartDetails details)?
-      onComponentScaleStart;
+  onComponentScaleStart;
   final void Function(String id, ScaleUpdateDetails details)?
-      onComponentScaleUpdate;
+  onComponentScaleUpdate;
   final void Function(String id, ScaleEndDetails details)? onComponentScaleEnd;
   final void Function(String id, PointerSignalEvent event)?
-      onComponentPointerSignal;
+  onComponentPointerSignal;
 
   // Link callbacks
   final void Function(String id)? onLinkTap;
@@ -122,11 +129,11 @@ class DiagramCanvas<C, L> extends StatelessWidget {
   final void Function(String id, TapUpDetails details)? onLinkTapUp;
   final void Function(String id)? onLinkLongPress;
   final void Function(String id, LongPressStartDetails details)?
-      onLinkLongPressStart;
+  onLinkLongPressStart;
   final void Function(String id, LongPressMoveUpdateDetails details)?
-      onLinkLongPressMoveUpdate;
+  onLinkLongPressMoveUpdate;
   final void Function(String id, LongPressEndDetails details)?
-      onLinkLongPressEnd;
+  onLinkLongPressEnd;
   final void Function(String id)? onLinkLongPressUp;
   final void Function(String id, ScaleStartDetails details)? onLinkScaleStart;
   final void Function(String id, ScaleUpdateDetails details)? onLinkScaleUpdate;
@@ -136,25 +143,23 @@ class DiagramCanvas<C, L> extends StatelessWidget {
   // Joint callbacks
   final void Function(int index, String linkId)? onLinkJointTap;
   final void Function(int index, String linkId)? onLinkJointLongPress;
-  final void Function(
-    int index,
-    String linkId,
-    LongPressStartDetails details,
-  )? onLinkJointLongPressStart;
+  final void Function(int index, String linkId, LongPressStartDetails details)?
+  onLinkJointLongPressStart;
   final void Function(
     int index,
     String linkId,
     LongPressMoveUpdateDetails details,
-  )? onLinkJointLongPressMoveUpdate;
+  )?
+  onLinkJointLongPressMoveUpdate;
   final void Function(int index, String linkId, LongPressEndDetails details)?
-      onLinkJointLongPressEnd;
+  onLinkJointLongPressEnd;
   final void Function(int index, String linkId)? onLinkJointLongPressUp;
   final void Function(int index, String linkId, ScaleStartDetails details)?
-      onLinkJointScaleStart;
+  onLinkJointScaleStart;
   final void Function(int index, String linkId, ScaleUpdateDetails details)?
-      onLinkJointScaleUpdate;
+  onLinkJointScaleUpdate;
   final void Function(int index, String linkId, ScaleEndDetails details)?
-      onLinkJointScaleEnd;
+  onLinkJointScaleEnd;
 
   // Config
   final bool linksOnTop;
@@ -162,7 +167,7 @@ class DiagramCanvas<C, L> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      key: controller.canvasGlobalKey,
+      key: repaintKey,
       child: AbsorbPointer(
         absorbing: controller.shouldAbsorbPointer,
         child: Listener(
@@ -182,9 +187,22 @@ class DiagramCanvas<C, L> extends StatelessWidget {
             child: ColoredBox(
               color: controller.canvasColor,
               child: ClipRect(
-                child: animationController != null
-                    ? _buildAnimated(context)
-                    : _buildStack(context),
+                child: ValueListenableBuilder<Matrix4>(
+                  valueListenable: controller.viewportTransform,
+                  builder: (context, transform, child) =>
+                      Transform(transform: transform, child: child),
+                  child: cullOffscreen
+                      ? _CulledScene(
+                          controller: controller,
+                          margin: cullMargin,
+                          buildScene: _buildStack,
+                        )
+                      : _buildStack(
+                          context,
+                          controller.componentsSorted,
+                          controller.links.values,
+                        ),
+                ),
               ),
             ),
           ),
@@ -193,32 +211,14 @@ class DiagramCanvas<C, L> extends StatelessWidget {
     );
   }
 
-  Widget _buildAnimated(BuildContext context) {
-    return AnimatedBuilder(
-      animation: animationController!,
-      builder: (context, child) {
-        controller.canUpdateCanvasModel = true;
-        return Transform(
-          transform: Matrix4.translationValues(
-            controller.transformPosition.dx,
-            controller.transformPosition.dy,
-            0,
-          )
-            // Matrix4.scale() replacement not yet
-            // stable across Flutter versions.
-            // ignore: deprecated_member_use
-            ..scale(controller.transformScale),
-          child: child,
-        );
-      },
-      child: _buildStack(context),
-    );
-  }
-
-  Widget _buildStack(BuildContext context) {
-    final components = _buildComponents();
-    final links = _buildLinks();
-    final underlays = _buildUnderlays();
+  Widget _buildStack(
+    BuildContext context,
+    Iterable<ComponentData<C>> nodes,
+    Iterable<LinkData<L>> visibleLinks,
+  ) {
+    final components = _buildComponents(nodes);
+    final links = _buildLinks(visibleLinks);
+    final underlays = _buildUnderlays(nodes);
 
     return Stack(
       clipBehavior: Clip.none,
@@ -234,9 +234,10 @@ class DiagramCanvas<C, L> extends StatelessWidget {
     );
   }
 
-  List<Widget> _buildComponents() {
-    return controller.componentsSorted.map((componentData) {
+  List<Widget> _buildComponents(Iterable<ComponentData<C>> nodes) {
+    return nodes.map((componentData) {
       return ListenableBuilder(
+        key: ValueKey(('component', componentData.id)),
         listenable: componentData,
         builder: (context, _) {
           return ComponentWidget<C, L>(
@@ -262,14 +263,16 @@ class DiagramCanvas<C, L> extends StatelessWidget {
     }).toList();
   }
 
-  List<Widget> _buildLinks() {
-    return controller.links.values.map((linkData) {
+  List<Widget> _buildLinks(Iterable<LinkData<L>> links) {
+    return links.map((linkData) {
       return ListenableBuilder(
+        key: ValueKey(('link', linkData.id)),
         listenable: linkData,
         builder: (context, _) {
           return LinkWidget<C, L>(
             controller: controller,
             linkData: linkData,
+            onLinkPointerDown: onLinkPointerDown,
             linkWidgetBuilder: linkWidgetBuilder,
             onLinkTap: onLinkTap,
             onLinkTapDown: onLinkTapDown,
@@ -298,10 +301,11 @@ class DiagramCanvas<C, L> extends StatelessWidget {
     }).toList();
   }
 
-  List<Widget> _buildUnderlays() {
+  List<Widget> _buildUnderlays(Iterable<ComponentData<C>> nodes) {
     if (componentUnderlayBuilder == null) return [];
-    return controller.components.values.map((componentData) {
+    return nodes.map((componentData) {
       return ListenableBuilder(
+        key: ValueKey(('underlay', componentData.id)),
         listenable: componentData,
         builder: (context, _) {
           return componentUnderlayBuilder!(context, componentData);
@@ -309,4 +313,129 @@ class DiagramCanvas<C, L> extends StatelessWidget {
       );
     }).toList();
   }
+}
+
+/// Recomputes the visible subset when geometry changes or the camera nears
+/// the edge of the previously built region during a live pan or zoom.
+class _CulledScene<C, L> extends StatefulWidget {
+  const _CulledScene({
+    required this.controller,
+    required this.margin,
+    required this.buildScene,
+  });
+
+  final DiagramController<C, L> controller;
+  final double margin;
+  final Widget Function(
+    BuildContext,
+    Iterable<ComponentData<C>>,
+    Iterable<LinkData<L>>,
+  )
+  buildScene;
+
+  @override
+  State<_CulledScene<C, L>> createState() => _CulledSceneState<C, L>();
+}
+
+class _CulledSceneState<C, L> extends State<_CulledScene<C, L>> {
+  late Rect _builtRegion;
+  Size? _viewportSize;
+  late List<ComponentData<C>> _visibleNodes;
+  late List<LinkData<L>> _visibleLinks;
+
+  @override
+  void initState() {
+    super.initState();
+    _listen(widget.controller);
+  }
+
+  void _listen(DiagramController<C, L> controller) {
+    controller.viewportTransform.addListener(_previewChanged);
+    controller.documentChanges.addListener(_documentChanged);
+  }
+
+  void _unlisten(DiagramController<C, L> controller) {
+    controller.viewportTransform.removeListener(_previewChanged);
+    controller.documentChanges.removeListener(_documentChanged);
+  }
+
+  @override
+  void didUpdateWidget(_CulledScene<C, L> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      _unlisten(oldWidget.controller);
+      _listen(widget.controller);
+    }
+  }
+
+  @override
+  void dispose() {
+    _unlisten(widget.controller);
+    super.dispose();
+  }
+
+  List<ComponentData<C>> _nodesIn(Rect bounds) => widget
+      .controller
+      .componentsSorted
+      .where((node) => bounds.overlaps(node.position & node.size))
+      .toList();
+
+  List<LinkData<L>> _linksIn(Rect bounds) =>
+      widget.controller.links.values.where((link) {
+        final points = link.routedPoints;
+        final hitBounds = bounds.inflate(link.linkStyle.lineWidth + 8);
+        for (var i = 1; i < points.length; i++) {
+          if (hitBounds.overlaps(Rect.fromPoints(points[i - 1], points[i]))) {
+            return true;
+          }
+        }
+        return false;
+      }).toList();
+
+  void _documentChanged() {
+    if (_viewportSize == null) return;
+    // The item listenables update existing children. Rebuild the scene only
+    // when an edit brings an item into or out of the materialized region.
+    if (!listEquals(_visibleNodes, _nodesIn(_builtRegion)) ||
+        !listEquals(_visibleLinks, _linksIn(_builtRegion))) {
+      setState(() {});
+    }
+  }
+
+  Rect _visibleRegion(Size size) {
+    final c = widget.controller;
+    final origin = c.canvasPosition * c.transformScale + c.transformPosition;
+    final scale = c.canvasScale * c.transformScale;
+    return Rect.fromPoints(
+      -origin / scale,
+      (size.bottomRight(Offset.zero) - origin) / scale,
+    );
+  }
+
+  void _previewChanged() {
+    final size = _viewportSize;
+    if (size == null) return;
+    final visible = _visibleRegion(size);
+    final built = _builtRegion;
+    if (visible.left < built.left ||
+        visible.top < built.top ||
+        visible.right > built.right ||
+        visible.bottom > built.bottom) {
+      setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final size = _viewportSize = constraints.biggest;
+      final c = widget.controller;
+      final bounds = _builtRegion = _visibleRegion(
+        size,
+      ).inflate(widget.margin / (c.canvasScale * c.transformScale));
+      _visibleNodes = _nodesIn(bounds);
+      _visibleLinks = _linksIn(bounds);
+      return widget.buildScene(context, _visibleNodes, _visibleLinks);
+    },
+  );
 }

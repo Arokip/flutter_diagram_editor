@@ -1,5 +1,7 @@
 import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:diagram_editor/src/model/link_style.dart';
+// Material is bundled with the minimum supported Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,10 +14,7 @@ void main() {
         id: 'l1',
         sourceComponentId: 'c1',
         targetComponentId: 'c2',
-        linkPoints: [
-          Offset.zero,
-          const Offset(100, 100),
-        ],
+        linkPoints: [Offset.zero, const Offset(100, 100)],
       );
     });
 

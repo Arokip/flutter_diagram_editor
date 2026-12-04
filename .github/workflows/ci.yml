@@ -1,20 +1,25 @@
-name: CI
-
+name: Package checks
 on:
   push:
-    branches: [master]
+    branches: [master, release/2.0.0]
   pull_request:
-    branches: [master]
-
+permissions:
+  contents: read
 jobs:
-  analyze-test-format:
+  verify:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        flutter: ['3.41.9', '3.50.1']
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: ${{ matrix.flutter }}
+          cache: true
       - run: flutter pub get
-      - run: dart format --set-exit-if-changed .
+      - run: dart format --output=none --set-exit-if-changed lib example test
       - run: flutter analyze
       - run: flutter test
+      - run: dart run tool/check_docs.dart
+      - run: flutter pub publish --dry-run

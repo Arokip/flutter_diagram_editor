@@ -3,6 +3,8 @@ import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/model/connection.dart';
 import 'package:diagram_editor/src/model/link_style.dart';
+// Material is bundled with the minimum supported Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,9 +17,7 @@ void main() {
     });
 
     test('addComponent adds and returns id', () {
-      final id = controller.addComponent(
-        ComponentData<void>(id: 'c1'),
-      );
+      final id = controller.addComponent(ComponentData<void>(id: 'c1'));
       expect(id, 'c1');
       expect(controller.componentExists('c1'), isTrue);
     });
@@ -39,10 +39,7 @@ void main() {
 
     test('getComponent returns correct component', () {
       controller.addComponent(
-        ComponentData<void>(
-          id: 'c1',
-          position: const Offset(10, 20),
-        ),
+        ComponentData<void>(id: 'c1', position: const Offset(10, 20)),
       );
       final component = controller.getComponent('c1');
       expect(component.position, const Offset(10, 20));
@@ -51,16 +48,10 @@ void main() {
     test('moveComponent translates by offset / scale', () {
       controller
         ..addComponent(
-          ComponentData<void>(
-            id: 'c1',
-            position: const Offset(10, 20),
-          ),
+          ComponentData<void>(id: 'c1', position: const Offset(10, 20)),
         )
         ..moveComponent('c1', const Offset(5, 10));
-      expect(
-        controller.getComponent('c1').position,
-        const Offset(15, 30),
-      );
+      expect(controller.getComponent('c1').position, const Offset(15, 30));
     });
 
     test('componentsSorted returns z-ordered list', () {
@@ -116,10 +107,7 @@ void main() {
     test('setComponentParent establishes relationship', () {
       controller.setComponentParent('child', 'parent');
       expect(controller.getComponent('child').parentId, 'parent');
-      expect(
-        controller.getComponent('parent').childrenIds,
-        contains('child'),
-      );
+      expect(controller.getComponent('parent').childrenIds, contains('child'));
     });
 
     test('removeComponentParent clears relationship', () {
@@ -145,10 +133,7 @@ void main() {
     setUp(() {
       controller = DiagramController<void, void>()
         ..addComponent(
-          ComponentData<void>(
-            id: 'c1',
-            size: const Size(100, 100),
-          ),
+          ComponentData<void>(id: 'c1', size: const Size(100, 100)),
         )
         ..addComponent(
           ComponentData<void>(
@@ -170,10 +155,7 @@ void main() {
     });
 
     test('connect adds connections to components', () {
-      controller.connect(
-        sourceComponentId: 'c1',
-        targetComponentId: 'c2',
-      );
+      controller.connect(sourceComponentId: 'c1', targetComponentId: 'c2');
       expect(controller.getComponent('c1').connections, hasLength(1));
       expect(controller.getComponent('c2').connections, hasLength(1));
       expect(
@@ -199,10 +181,7 @@ void main() {
 
     test('removeComponent removes associated links', () {
       controller
-        ..connect(
-          sourceComponentId: 'c1',
-          targetComponentId: 'c2',
-        )
+        ..connect(sourceComponentId: 'c1', targetComponentId: 'c2')
         ..removeComponent('c1');
       expect(controller.links, isEmpty);
     });
@@ -211,15 +190,9 @@ void main() {
       final linkId = controller.connect(
         sourceComponentId: 'c1',
         targetComponentId: 'c2',
-        linkStyle: const LinkStyle(
-          arrowType: ArrowType.arrow,
-          lineWidth: 3,
-        ),
+        linkStyle: const LinkStyle(arrowType: ArrowType.arrow, lineWidth: 3),
       );
-      expect(
-        controller.getLink(linkId).linkStyle.arrowType,
-        ArrowType.arrow,
-      );
+      expect(controller.getLink(linkId).linkStyle.arrowType, ArrowType.arrow);
       expect(controller.getLink(linkId).linkStyle.lineWidth, 3);
     });
   });
@@ -256,9 +229,7 @@ void main() {
       );
       expect(canvasPos, const Offset(50, 100));
 
-      final screenPos = controller.toCanvasCoordinates(
-        const Offset(50, 100),
-      );
+      final screenPos = controller.toCanvasCoordinates(const Offset(50, 100));
       expect(screenPos, const Offset(150, 200));
     });
 
@@ -276,10 +247,7 @@ void main() {
     test('serialize and deserialize round-trip', () {
       final controller = DiagramController<void, void>()
         ..addComponent(
-          ComponentData<void>(
-            id: 'c1',
-            position: const Offset(10, 20),
-          ),
+          ComponentData<void>(id: 'c1', position: const Offset(10, 20)),
         )
         ..addComponent(
           ComponentData<void>(
@@ -288,10 +256,7 @@ void main() {
             size: const Size(100, 100),
           ),
         )
-        ..connect(
-          sourceComponentId: 'c1',
-          targetComponentId: 'c2',
-        );
+        ..connect(sourceComponentId: 'c1', targetComponentId: 'c2');
 
       final json = controller.serialize();
 
@@ -299,10 +264,7 @@ void main() {
 
       expect(controller2.components, hasLength(2));
       expect(controller2.links, hasLength(1));
-      expect(
-        controller2.getComponent('c1').position,
-        const Offset(10, 20),
-      );
+      expect(controller2.getComponent('c1').position, const Offset(10, 20));
     });
   });
 
@@ -313,10 +275,7 @@ void main() {
     setUp(() {
       controller = DiagramController<void, void>()
         ..addComponent(
-          ComponentData<void>(
-            id: 'c1',
-            size: const Size(100, 100),
-          ),
+          ComponentData<void>(id: 'c1', size: const Size(100, 100)),
         )
         ..addComponent(
           ComponentData<void>(
@@ -468,28 +427,16 @@ void main() {
     test('moves component and children together', () {
       final controller = DiagramController<void, void>()
         ..addComponent(
-          ComponentData<void>(
-            id: 'parent',
-            position: const Offset(10, 10),
-          ),
+          ComponentData<void>(id: 'parent', position: const Offset(10, 10)),
         )
         ..addComponent(
-          ComponentData<void>(
-            id: 'child',
-            position: const Offset(50, 50),
-          ),
+          ComponentData<void>(id: 'child', position: const Offset(50, 50)),
         )
         ..setComponentParent('child', 'parent')
         ..moveComponentWithChildren('parent', const Offset(20, 20));
 
-      expect(
-        controller.getComponent('parent').position,
-        const Offset(30, 30),
-      );
-      expect(
-        controller.getComponent('child').position,
-        const Offset(70, 70),
-      );
+      expect(controller.getComponent('parent').position, const Offset(30, 30));
+      expect(controller.getComponent('child').position, const Offset(70, 70));
     });
   });
 
@@ -497,10 +444,7 @@ void main() {
     test('removeAllLinks clears all links from all components', () {
       final controller = DiagramController<void, void>()
         ..addComponent(
-          ComponentData<void>(
-            id: 'c1',
-            size: const Size(100, 100),
-          ),
+          ComponentData<void>(id: 'c1', size: const Size(100, 100)),
         )
         ..addComponent(
           ComponentData<void>(
@@ -551,10 +495,7 @@ void main() {
     test('connect notifies listeners', () {
       final controller = DiagramController<void, void>()
         ..addComponent(
-          ComponentData<void>(
-            id: 'c1',
-            size: const Size(100, 100),
-          ),
+          ComponentData<void>(id: 'c1', size: const Size(100, 100)),
         )
         ..addComponent(
           ComponentData<void>(

@@ -1,75 +1,39 @@
+import 'dart:math' as math;
+
 import 'package:diagram_editor/src/model/component_data.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
-/// Function that computes the alignment point on a component where a link
-/// endpoint should attach, given the component and the target point.
-typedef LinkEndpointAligner = Alignment Function(
-  ComponentData<dynamic> componentData,
-  Offset targetPoint,
-);
+/// Resolves an unnamed anchor toward a point in document coordinates.
+typedef LinkEndpointAligner =
+    Alignment Function(
+      ComponentData<dynamic> componentData,
+      Offset targetPoint,
+    );
 
-/// Provides static methods that return [LinkEndpointAligner] functions
-/// for different component shapes.
+/// Border intersections for common node shapes.
 class LinkAttachment {
-  /// Attaches a link endpoint to the border of a rectangle.
-  static LinkEndpointAligner rectangular() {
-    return (componentData, targetPoint) {
-      var pointPosition = targetPoint -
-          (componentData.position + componentData.size.center(Offset.zero));
-      pointPosition = Offset(
-        pointPosition.dx / componentData.size.width,
-        pointPosition.dy / componentData.size.height,
+  static LinkEndpointAligner _border(double Function(Offset) magnitude) {
+    return (component, target) {
+      final size = component.size;
+      final delta = target - (component.position + size.center(Offset.zero));
+      final direction = Offset(
+        size.width == 0 ? 0 : delta.dx / size.width,
+        size.height == 0 ? 0 : delta.dy / size.height,
       );
-
-      final Offset pointAlignment;
-      if (pointPosition.dx.abs() >= pointPosition.dy.abs()) {
-        pointAlignment = Offset(
-          pointPosition.dx / pointPosition.dx.abs(),
-          pointPosition.dy / pointPosition.dx.abs(),
-        );
-      } else {
-        pointAlignment = Offset(
-          pointPosition.dx / pointPosition.dy.abs(),
-          pointPosition.dy / pointPosition.dy.abs(),
-        );
-      }
-      return Alignment(pointAlignment.dx, pointAlignment.dy);
+      final length = magnitude(direction);
+      if (length == 0 || !length.isFinite) return Alignment.centerRight;
+      return Alignment(direction.dx / length, direction.dy / length);
     };
   }
 
-  /// Attaches a link endpoint to the border of an oval.
-  static LinkEndpointAligner oval() {
-    return (componentData, targetPoint) {
-      var pointPosition = targetPoint -
-          (componentData.position + componentData.size.center(Offset.zero));
-      pointPosition = Offset(
-        pointPosition.dx / componentData.size.width,
-        pointPosition.dy / componentData.size.height,
-      );
+  static LinkEndpointAligner rectangular() =>
+      _border((d) => math.max(d.dx.abs(), d.dy.abs()));
 
-      final pointAlignment = pointPosition / pointPosition.distance;
-      return Alignment(pointAlignment.dx, pointAlignment.dy);
-    };
-  }
+  static LinkEndpointAligner oval() => _border((d) => d.distance);
 
-  /// Attaches a link endpoint to the border of a crystal (diamond) shape.
-  static LinkEndpointAligner crystal() {
-    return (componentData, targetPoint) {
-      var pointPosition = targetPoint -
-          (componentData.position + componentData.size.center(Offset.zero));
-      pointPosition = Offset(
-        pointPosition.dx / componentData.size.width,
-        pointPosition.dy / componentData.size.height,
-      );
+  static LinkEndpointAligner crystal() =>
+      _border((d) => d.dx.abs() + d.dy.abs());
 
-      final pointAlignment =
-          pointPosition / (pointPosition.dx.abs() + pointPosition.dy.abs());
-      return Alignment(pointAlignment.dx, pointAlignment.dy);
-    };
-  }
-
-  /// Attaches a link endpoint to the center of the component.
-  static LinkEndpointAligner center() {
-    return (_, __) => Alignment.center;
-  }
+  static LinkEndpointAligner center() =>
+      (_, __) => Alignment.center;
 }

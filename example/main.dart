@@ -1,271 +1,133 @@
-import 'dart:math' as math;
-
 import 'package:diagram_editor/diagram_editor.dart';
+// Material is bundled with the minimum supported Flutter SDK.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
-void main() => runApp(const DiagramApp());
+void main() => runApp(const MaterialApp(home: WorkflowExample()));
 
-class MyNodeData {
-  MyNodeData({required this.color});
-  final Color color;
-  bool isHighlighted = false;
-}
-
-class DiagramApp extends StatefulWidget {
-  const DiagramApp({super.key});
+class WorkflowExample extends StatefulWidget {
+  const WorkflowExample({super.key});
 
   @override
-  State<DiagramApp> createState() => _DiagramAppState();
+  State<WorkflowExample> createState() => _WorkflowExampleState();
 }
 
-class _DiagramAppState extends State<DiagramApp> {
-  String? selectedComponentId;
-  String serializedDiagram = '{"components": [], "links": []}';
-  late Offset lastFocalPoint;
-
-  final controller = DiagramController<MyNodeData, void>(
-    canvasConfig: CanvasConfig(
-      backgroundColor: Colors.grey.shade300,
+class _WorkflowExampleState extends State<WorkflowExample> {
+  final diagram = DiagramController<String, void>(
+    componentDataCodec: JsonCodec(
+      encode: (label) => {'label': label},
+      decode: (json) => json['label'] as String,
     ),
-    componentDataCodec: JsonCodec<MyNodeData>(
-      encode: (d) => {
-        'color': d.color.toARGB32().toRadixString(16),
-      },
-      decode: (j) => MyNodeData(
-        color: Color(
-          int.parse(j['color'] as String, radix: 16),
-        ),
-      ),
+  );
+  late final DiagramEditing<String, void> editing;
+  String? saved;
+  int next = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    final first = addNode(const Offset(32, 64));
+    final second = addNode(const Offset(208, 170));
+    diagram.connect(
+      sourceComponentId: first,
+      targetComponentId: second,
+      sourcePort: 'out',
+      targetPort: 'in',
+      routing: LinkRouting.orthogonal,
+      linkStyle: const LinkStyle(arrowType: ArrowType.pointedArrow),
+    );
+    editing = DiagramEditing(diagram);
+  }
+
+  String addNode(Offset position) => diagram.addComponent(
+    ComponentData(
+      position: position,
+      size: const Size(116, 56),
+      data: 'Step ${next++}',
+      ports: const {'in': Alignment.centerLeft, 'out': Alignment.centerRight},
     ),
   );
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      home: Scaffold(
-        body: SafeArea(
-          child: Stack(
+  void dispose() {
+    editing.dispose();
+    diagram.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Workflow')),
+    body: Column(
+      children: [
+        ListenableBuilder(
+          listenable: editing,
+          builder: (context, _) => Wrap(
             children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: DiagramEditor<MyNodeData, void>(
-                  controller: controller,
-                  componentBuilder: (context, component) {
-                    final data = component.data;
-                    return Container(
-                      decoration: BoxDecoration(
-                        color: data?.color ?? Colors.blue,
-                        border: Border.all(
-                          width: 2,
-                          color: (data?.isHighlighted ?? false)
-                              ? Colors.pink
-                              : Colors.black,
-                        ),
-                      ),
-                      child: const Center(child: Text('component')),
-                    );
-                  },
-                  componentOverlayBuilder: (context, component) {
-                    if (component.data?.isHighlighted != true) {
-                      return const SizedBox.shrink();
-                    }
-                    return Positioned(
-                      top: -36,
-                      left: 0,
-                      right: 0,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _OverlayButton(
-                            icon: Icons.delete,
-                            color: Colors.red,
-                            onPressed: () {
-                              _hideHighlight(selectedComponentId);
-                              controller
-                                ..hideAllLinkJoints()
-                                ..removeComponent(component.id);
-                            },
-                          ),
-                          const SizedBox(width: 4),
-                          _OverlayButton(
-                            icon: Icons.copy,
-                            color: Colors.blue,
-                            onPressed: () {
-                              final pos =
-                                  component.position + const Offset(20, 20);
-                              controller.addComponent(
-                                ComponentData<MyNodeData>(
-                                  size: component.size,
-                                  position: pos,
-                                  data: MyNodeData(
-                                    color: component.data?.color ?? Colors.blue,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                  onCanvasTapUp: (details) {
-                    controller.hideAllLinkJoints();
-                    if (selectedComponentId != null) {
-                      _hideHighlight(selectedComponentId);
-                    } else {
-                      controller.addComponent(
-                        ComponentData<MyNodeData>(
-                          size: const Size(96, 72),
-                          position: controller.fromCanvasCoordinates(
-                            details.localPosition,
-                          ),
-                          data: MyNodeData(
-                            color: Color.fromARGB(
-                              255,
-                              math.Random().nextInt(256),
-                              math.Random().nextInt(256),
-                              math.Random().nextInt(256),
-                            ),
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  onComponentTap: (id) {
-                    controller.hideAllLinkJoints();
-                    final connected = _connectComponents(
-                      selectedComponentId,
-                      id,
-                    );
-                    _hideHighlight(selectedComponentId);
-                    if (!connected) _highlight(id);
-                  },
-                  onComponentLongPress: (id) {
-                    _hideHighlight(selectedComponentId);
-                    controller
-                      ..hideAllLinkJoints()
-                      ..removeComponent(id);
-                  },
-                  onComponentScaleStart: (id, details) {
-                    lastFocalPoint = details.localFocalPoint;
-                  },
-                  onComponentScaleUpdate: (id, details) {
-                    controller.moveComponent(
-                      id,
-                      details.localFocalPoint - lastFocalPoint,
-                    );
-                    lastFocalPoint = details.localFocalPoint;
-                  },
-                ),
+              IconButton(
+                tooltip: 'Undo',
+                onPressed: editing.canUndo ? editing.undo : null,
+                icon: const Icon(Icons.undo),
               ),
-              Padding(
-                padding: const EdgeInsets.all(4),
-                child: Row(
-                  children: [
-                    ElevatedButton(
-                      onPressed: () {
-                        selectedComponentId = null;
-                        controller.removeAllComponents();
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red,
+              IconButton(
+                tooltip: 'Redo',
+                onPressed: editing.canRedo ? editing.redo : null,
+                icon: const Icon(Icons.redo),
+              ),
+              IconButton(
+                tooltip: 'Delete selected',
+                onPressed: editing.selectedIds.isEmpty
+                    ? null
+                    : editing.deleteSelection,
+                icon: const Icon(Icons.delete_outline),
+              ),
+              IconButton(
+                tooltip: 'Save in memory',
+                onPressed: () => setState(() => saved = diagram.serialize()),
+                icon: const Icon(Icons.save_outlined),
+              ),
+              IconButton(
+                tooltip: 'Restore saved diagram',
+                onPressed: saved == null
+                    ? null
+                    : () => diagram.deserialize(
+                        saved!,
+                        mode: DiagramImportMode.replace,
                       ),
-                      child: const Text('delete all'),
-                    ),
-                    const Spacer(),
-                    ElevatedButton(
-                      onPressed: () {
-                        serializedDiagram = controller.serialize();
-                      },
-                      child: const Text('serialize'),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      onPressed: () {
-                        controller
-                          ..removeAllComponents()
-                          ..deserialize(
-                            serializedDiagram,
-                          );
-                      },
-                      child: const Text('deserialize'),
-                    ),
-                  ],
-                ),
+                icon: const Icon(Icons.restore),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  void _highlight(String id) {
-    controller.getComponent(id).data?.isHighlighted = true;
-    controller.updateComponent(id);
-    selectedComponentId = id;
-  }
-
-  void _hideHighlight(String? id) {
-    if (id != null) {
-      controller.getComponent(id).data?.isHighlighted = false;
-      controller.updateComponent(id);
-      selectedComponentId = null;
-    }
-  }
-
-  // Long press on component already deletes; overlay button does the same
-  // but is discoverable. Remove duplicate handler if desired.
-
-  bool _connectComponents(
-    String? sourceId,
-    String? targetId,
-  ) {
-    if (sourceId == null || targetId == null || sourceId == targetId) {
-      return false;
-    }
-    if (controller.getComponent(sourceId).connections.any(
-          (c) => c is OutgoingConnection && c.otherComponentId == targetId,
-        )) {
-      return false;
-    }
-    controller.connect(
-      sourceComponentId: sourceId,
-      targetComponentId: targetId,
-      linkStyle: const LinkStyle(
-        arrowType: ArrowType.pointedArrow,
-        lineWidth: 1.5,
-        backArrowType: ArrowType.centerCircle,
-      ),
-    );
-    return true;
-  }
-}
-
-class _OverlayButton extends StatelessWidget {
-  const _OverlayButton({
-    required this.icon,
-    required this.color,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final Color color;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 28,
-      height: 28,
-      child: IconButton.filled(
-        padding: EdgeInsets.zero,
-        iconSize: 16,
-        style: IconButton.styleFrom(backgroundColor: color),
-        icon: Icon(icon, color: Colors.white),
-        onPressed: onPressed,
-      ),
-    );
-  }
+        const Padding(
+          padding: EdgeInsets.all(8),
+          child: Text('Tap empty space to add a step. Drag a step to move it.'),
+        ),
+        Expanded(
+          child: DiagramShortcuts(
+            editing: editing,
+            child: DiagramEditor<String, void>(
+              controller: diagram,
+              editing: editing,
+              onCanvasTapUp: (event) =>
+                  addNode(diagram.viewportToDiagram(event.localPosition)),
+              componentBuilder: (context, node) => ListenableBuilder(
+                listenable: editing,
+                builder: (context, _) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: editing.selectedIds.contains(node.id)
+                        ? const Color(0xff9ee4d2)
+                        : const Color(0xffd5ecff),
+                    border: Border.all(),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Center(child: Text(node.data ?? 'Step')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }

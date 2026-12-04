@@ -1,6 +1,6 @@
 import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Default pan and zoom behavior for the canvas.
 ///
@@ -10,66 +10,53 @@ extension DefaultCanvasBehaviors<C, L> on DiagramController<C, L> {
   void handleCanvasScaleStart(ScaleStartDetails details) {
     baseScale = canvasScale;
     basePosition = canvasPosition;
-    lastFocalPoint = details.focalPoint;
-  }
-
-  /// Call on [GestureDetector.onScaleUpdate] for the canvas.
-  void handleCanvasScaleUpdate(ScaleUpdateDetails details) {
-    if (canUpdateCanvasModel) {
-      animationController?.repeat();
-      _updateCanvasModelWithLastValues();
-
-      final previousScale = transformScale;
-
-      transformPosition += details.focalPoint - lastFocalPoint;
-
-      if (canvasConfig.enableZoom) {
-        transformScale = keepScaleInBounds(details.scale, baseScale);
-      }
-
-      final focalPoint = details.localFocalPoint - transformPosition;
-      final focalPointScaled = focalPoint * (transformScale / previousScale);
-
-      lastFocalPoint = details.focalPoint;
-
-      transformPosition += focalPoint - focalPointScaled;
-
-      animationController?.reset();
-    }
-  }
-
-  /// Call on [GestureDetector.onScaleEnd] for the canvas.
-  void handleCanvasScaleEnd(ScaleEndDetails details) {
-    if (canUpdateCanvasModel) {
-      _updateCanvasModelWithLastValues();
-    }
-
-    animationController?.reset();
-
+    startFocalPoint = details.localFocalPoint;
     transformPosition = Offset.zero;
     transformScale = 1;
+  }
 
+  /// Previews the gesture with a transform over the existing canvas subtree.
+  void handleCanvasScaleUpdate(ScaleUpdateDetails details) {
+    final scale = canvasConfig.enableZoom
+        ? keepScaleInBounds(details.scale, baseScale)
+        : 1.0;
+    final focalPoint = canvasConfig.enablePan
+        ? details.localFocalPoint
+        : startFocalPoint;
+    final position = focalPoint - startFocalPoint * scale;
+    if (position == transformPosition && scale == transformScale) return;
+    transformPosition = position;
+    transformScale = scale;
+    viewportTransform.value = Matrix4.diagonal3Values(scale, scale, 1)
+      ..setTranslationRaw(position.dx, position.dy, 0);
+  }
+
+  /// Commits the final preview to this view and rebuilds the scene once.
+  void handleCanvasScaleEnd(ScaleEndDetails details) {
+    if (transformPosition == Offset.zero && transformScale == 1) return;
+    setCanvasPosition(basePosition * transformScale + transformPosition);
+    canvasScale = baseScale * transformScale;
+    transformScale = 1;
+    transformPosition = Offset.zero;
+    viewportTransform.value = Matrix4.identity();
     updateCanvas();
   }
 
-  /// Call on [Listener.onPointerSignal] for the canvas (mouse wheel zoom).
+  /// Zooms about the pointer location for vertical mouse-wheel scrolling.
   void handleCanvasPointerSignal(PointerSignalEvent event) {
-    if (!canvasConfig.enableZoom) return;
-    if (event is! PointerScrollEvent) return;
-
-    final scaleChange =
-        event.scrollDelta.dy < 0 ? (1 / mouseScrollSpeed) : mouseScrollSpeed;
-
-    final boundedScale = keepScaleInBounds(scaleChange, canvasScale);
-    if (boundedScale == 0) return;
-
-    final previousScale = canvasScale;
-    zoomCanvas(boundedScale);
-
+    if (!canvasConfig.enableZoom ||
+        event is! PointerScrollEvent ||
+        event.scrollDelta.dy == 0) {
+      return;
+    }
+    final factor = event.scrollDelta.dy < 0
+        ? (1 / mouseScrollSpeed)
+        : mouseScrollSpeed;
+    final scale = keepScaleInBounds(factor, canvasScale);
+    if (scale == 1) return;
     final focalPoint = event.localPosition - canvasPosition;
-    final focalPointScaled = focalPoint * (canvasScale / previousScale);
-
-    panCanvas(focalPoint - focalPointScaled);
+    zoomCanvas(scale);
+    panCanvas(focalPoint * (1 - scale));
     updateCanvas();
   }
 
@@ -83,12 +70,6 @@ extension DefaultCanvasBehaviors<C, L> on DiagramController<C, L> {
       result = maxScale / currentCanvasScale;
     }
     return result;
-  }
-
-  void _updateCanvasModelWithLastValues() {
-    setCanvasPosition(basePosition * transformScale + transformPosition);
-    canvasScale = transformScale * baseScale;
-    canUpdateCanvasModel = false;
   }
 }
 
@@ -104,14 +85,19 @@ extension DefaultLinkBehaviors<C, L> on DiagramController<C, L> {
   }
 
   /// Call on link scale start — inserts a new joint at the tapped segment.
-  int? handleLinkScaleStart(String linkId, ScaleStartDetails details) {
+  int? handleLinkScaleStart(
+    String linkId,
+    ScaleStartDetails details, {
+    Offset? grabPosition,
+  }) {
     hideAllLinkJoints();
     showLinkJoints(linkId);
-    final segmentIndex =
-        determineLinkSegmentIndex(linkId, details.localFocalPoint);
+    final segmentIndex = determineLinkSegmentIndex(
+      linkId,
+      grabPosition ?? details.localFocalPoint,
+    );
     if (segmentIndex != null) {
       insertLinkJoint(linkId, details.localFocalPoint, segmentIndex);
-      updateLinkEndpoints(linkId);
     }
     return segmentIndex;
   }
@@ -124,7 +110,6 @@ extension DefaultLinkBehaviors<C, L> on DiagramController<C, L> {
   ) {
     if (segmentIndex != null) {
       setLinkJointPosition(linkId, details.localFocalPoint, segmentIndex);
-      updateLinkEndpoints(linkId);
     }
   }
 
@@ -132,11 +117,12 @@ extension DefaultLinkBehaviors<C, L> on DiagramController<C, L> {
   int? handleLinkLongPressStart(String linkId, LongPressStartDetails details) {
     hideAllLinkJoints();
     showLinkJoints(linkId);
-    final segmentIndex =
-        determineLinkSegmentIndex(linkId, details.localPosition);
+    final segmentIndex = determineLinkSegmentIndex(
+      linkId,
+      details.localPosition,
+    );
     if (segmentIndex != null) {
       insertLinkJoint(linkId, details.localPosition, segmentIndex);
-      updateLinkEndpoints(linkId);
     }
     return segmentIndex;
   }
@@ -149,7 +135,6 @@ extension DefaultLinkBehaviors<C, L> on DiagramController<C, L> {
   ) {
     if (segmentIndex != null) {
       setLinkJointPosition(linkId, details.localPosition, segmentIndex);
-      updateLinkEndpoints(linkId);
     }
   }
 }
@@ -161,7 +146,6 @@ extension DefaultJointBehaviors<C, L> on DiagramController<C, L> {
   /// Call on joint long press — removes the joint.
   void handleJointLongPress(int jointIndex, String linkId) {
     removeLinkJoint(linkId, jointIndex);
-    updateLinkEndpoints(linkId);
   }
 
   /// Call on joint scale update — moves the joint.
@@ -171,6 +155,5 @@ extension DefaultJointBehaviors<C, L> on DiagramController<C, L> {
     ScaleUpdateDetails details,
   ) {
     setLinkJointPosition(linkId, details.localFocalPoint, jointIndex);
-    updateLinkEndpoints(linkId);
   }
 }

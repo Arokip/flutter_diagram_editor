@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Static utility methods for 2D vector operations using [Offset].
 class VectorUtils {

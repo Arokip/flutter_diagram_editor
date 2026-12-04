@@ -1,33 +1,34 @@
 import 'package:diagram_editor/src/controller/default_behaviors.dart';
 import 'package:diagram_editor/src/controller/diagram_controller.dart';
+import 'package:diagram_editor/src/editing/diagram_editing.dart';
 import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:diagram_editor/src/util/link_attachment.dart';
 import 'package:diagram_editor/src/widget/diagram_canvas.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 /// The main widget for building interactive diagrams.
 ///
-/// Requires a [controller] and a [componentBuilder]. All gesture handling
-/// is done via optional callbacks instead of policy mixins.
+/// Supply a [controller] and a [componentBuilder] to display draggable nodes.
+/// A custom component scale handler takes ownership of that gesture. With
+/// [editing], tapping selects a node and dragging moves the selected group.
 ///
-/// Default pan/zoom, link control, and joint control behaviors are enabled
-/// by default and can be disabled via [enableDefaultPanZoom],
-/// [enableDefaultLinkControl], and [enableDefaultJointControl].
-///
-/// **Callback composition order:** When default behaviors are enabled,
-/// they run *before* user callbacks. For example, `onCanvasScaleUpdate`
-/// fires after the default pan/zoom has already been applied. To
-/// conditionally prevent the default behavior, disable it via the
-/// corresponding flag (e.g. `enableDefaultPanZoom = false`) and
-/// reimplement the behavior in your callback using the controller's
-/// extension methods (e.g. `controller.handleCanvasScaleUpdate`).
+/// Canvas, link and joint defaults run before their respective callbacks.
+/// Canvas gestures update the transform preview during movement and commit
+/// position and scale on release. Disable [enableDefaultPanZoom],
+/// [enableDefaultLinkControl] or [enableDefaultJointControl] to replace them.
 class DiagramEditor<C, L> extends StatefulWidget {
   const DiagramEditor({
     required this.controller,
     required this.componentBuilder,
     super.key,
+    this.editing,
+    this.enableDefaultComponentDrag = true,
+    this.cullOffscreen = false,
+    this.cullMargin = 256,
     this.linkEndpointAlignment,
     this.componentOverlayBuilder,
     this.componentUnderlayBuilder,
@@ -84,14 +85,28 @@ class DiagramEditor<C, L> extends StatefulWidget {
     this.enableDefaultJointControl = true,
     this.linksOnTop = true,
     this.onInit,
-  });
+  }) : assert(cullMargin >= 0, 'cullMargin must be nonnegative');
 
   /// The controller that manages diagram state.
   final DiagramController<C, L> controller;
 
+  /// Optional editing session used for tap selection and undoable group drags.
+  /// Its controller must be the same view as [controller].
+  final DiagramEditing<C, L>? editing;
+
+  /// Enables dragging nodes when no component scale callback is supplied.
+  final bool enableDefaultComponentDrag;
+
+  /// Builds only components and links near the viewport. Offscreen widgets
+  /// are unmounted, so persistent node state should live in the document.
+  final bool cullOffscreen;
+
+  /// Additional logical pixels of content to keep around the visible area.
+  final double cullMargin;
+
   /// Builds the visual representation of each component.
   final Widget Function(BuildContext context, ComponentData<C> data)
-      componentBuilder;
+  componentBuilder;
 
   /// Link endpoint alignment strategy.
   /// Defaults to [LinkAttachment.rectangular].
@@ -101,15 +116,15 @@ class DiagramEditor<C, L> extends StatefulWidget {
 
   /// Builds overlay widgets per component (e.g. selection handles).
   final Widget Function(BuildContext context, ComponentData<C> data)?
-      componentOverlayBuilder;
+  componentOverlayBuilder;
 
   /// Builds underlay widgets per component.
   final Widget Function(BuildContext context, ComponentData<C> data)?
-      componentUnderlayBuilder;
+  componentUnderlayBuilder;
 
   /// Builds custom widgets on links.
   final Widget Function(BuildContext context, LinkData<L> data)?
-      linkWidgetBuilder;
+  linkWidgetBuilder;
 
   /// Background widgets behind all components and links.
   final List<Widget> Function(BuildContext context)? backgroundBuilder;
@@ -125,7 +140,7 @@ class DiagramEditor<C, L> extends StatefulWidget {
   final VoidCallback? onCanvasLongPress;
   final void Function(LongPressStartDetails details)? onCanvasLongPressStart;
   final void Function(LongPressMoveUpdateDetails details)?
-      onCanvasLongPressMoveUpdate;
+  onCanvasLongPressMoveUpdate;
   final void Function(LongPressEndDetails details)? onCanvasLongPressEnd;
   final VoidCallback? onCanvasLongPressUp;
   final void Function(ScaleStartDetails details)? onCanvasScaleStart;
@@ -140,19 +155,19 @@ class DiagramEditor<C, L> extends StatefulWidget {
   final void Function(String id, TapUpDetails details)? onComponentTapUp;
   final void Function(String id)? onComponentLongPress;
   final void Function(String id, LongPressStartDetails details)?
-      onComponentLongPressStart;
+  onComponentLongPressStart;
   final void Function(String id, LongPressMoveUpdateDetails details)?
-      onComponentLongPressMoveUpdate;
+  onComponentLongPressMoveUpdate;
   final void Function(String id, LongPressEndDetails details)?
-      onComponentLongPressEnd;
+  onComponentLongPressEnd;
   final void Function(String id)? onComponentLongPressUp;
   final void Function(String id, ScaleStartDetails details)?
-      onComponentScaleStart;
+  onComponentScaleStart;
   final void Function(String id, ScaleUpdateDetails details)?
-      onComponentScaleUpdate;
+  onComponentScaleUpdate;
   final void Function(String id, ScaleEndDetails details)? onComponentScaleEnd;
   final void Function(String id, PointerSignalEvent event)?
-      onComponentPointerSignal;
+  onComponentPointerSignal;
 
   // ---- Link callbacks ----
 
@@ -161,11 +176,11 @@ class DiagramEditor<C, L> extends StatefulWidget {
   final void Function(String id, TapUpDetails details)? onLinkTapUp;
   final void Function(String id)? onLinkLongPress;
   final void Function(String id, LongPressStartDetails details)?
-      onLinkLongPressStart;
+  onLinkLongPressStart;
   final void Function(String id, LongPressMoveUpdateDetails details)?
-      onLinkLongPressMoveUpdate;
+  onLinkLongPressMoveUpdate;
   final void Function(String id, LongPressEndDetails details)?
-      onLinkLongPressEnd;
+  onLinkLongPressEnd;
   final void Function(String id)? onLinkLongPressUp;
   final void Function(String id, ScaleStartDetails details)? onLinkScaleStart;
   final void Function(String id, ScaleUpdateDetails details)? onLinkScaleUpdate;
@@ -176,25 +191,23 @@ class DiagramEditor<C, L> extends StatefulWidget {
 
   final void Function(int index, String linkId)? onLinkJointTap;
   final void Function(int index, String linkId)? onLinkJointLongPress;
-  final void Function(
-    int index,
-    String linkId,
-    LongPressStartDetails details,
-  )? onLinkJointLongPressStart;
+  final void Function(int index, String linkId, LongPressStartDetails details)?
+  onLinkJointLongPressStart;
   final void Function(
     int index,
     String linkId,
     LongPressMoveUpdateDetails details,
-  )? onLinkJointLongPressMoveUpdate;
+  )?
+  onLinkJointLongPressMoveUpdate;
   final void Function(int index, String linkId, LongPressEndDetails details)?
-      onLinkJointLongPressEnd;
+  onLinkJointLongPressEnd;
   final void Function(int index, String linkId)? onLinkJointLongPressUp;
   final void Function(int index, String linkId, ScaleStartDetails details)?
-      onLinkJointScaleStart;
+  onLinkJointScaleStart;
   final void Function(int index, String linkId, ScaleUpdateDetails details)?
-      onLinkJointScaleUpdate;
+  onLinkJointScaleUpdate;
   final void Function(int index, String linkId, ScaleEndDetails details)?
-      onLinkJointScaleEnd;
+  onLinkJointScaleEnd;
 
   // ---- Config ----
 
@@ -217,36 +230,131 @@ class DiagramEditor<C, L> extends StatefulWidget {
   State<DiagramEditor<C, L>> createState() => _DiagramEditorState<C, L>();
 }
 
-class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>>
-    with TickerProviderStateMixin {
+class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
   int? _linkSegmentIndex;
+  (String, Offset)? _linkDown;
+  late GlobalKey _repaintKey;
+  DiagramEditing<C, L>? _dragEditing;
+  DiagramEditing<C, L>? _linkEditing;
+  void _startLinkEdit() {
+    _endLinkEdit();
+    _linkEditing = widget.editing?..beginTransaction();
+  }
+
+  void _endLinkEdit() {
+    final editing = _linkEditing;
+    _linkEditing = null;
+    editing?.endTransaction();
+  }
+
+  bool _panning = false;
+  Set<String> _selected = const {};
+
+  void _listenToSelection() {
+    final editing = widget.editing;
+    _selected = editing?.selectedIds.toSet() ?? const {};
+    editing?.addListener(_selectionChanged);
+  }
+
+  void _selectionChanged() {
+    final selected = widget.editing!.selectedIds;
+    if (!setEquals(selected, _selected)) {
+      setState(() => _selected = selected.toSet());
+    }
+  }
+
+  bool get _defaultDrag =>
+      widget.enableDefaultComponentDrag &&
+      widget.onComponentScaleStart == null &&
+      widget.onComponentScaleUpdate == null &&
+      widget.onComponentScaleEnd == null;
 
   @override
   void initState() {
     super.initState();
-
-    if (widget.linkEndpointAlignment != null) {
-      widget.controller.linkEndpointAligner = widget.linkEndpointAlignment!;
-    }
-
-    if (widget.enableDefaultPanZoom) {
-      widget.controller.animationController = AnimationController(
-        duration: const Duration(seconds: 1),
-        vsync: this,
-      );
-    }
-
+    _repaintKey = widget.controller.attachCanvas();
+    _listenToSelection();
+    _applyAligner();
     widget.onInit?.call();
+  }
+
+  void _applyAligner() {
+    final align = widget.linkEndpointAlignment;
+    if (align != null && widget.controller.linkEndpointAligner != align) {
+      widget.controller.linkEndpointAligner = align;
+    }
+    assert(
+      widget.editing == null ||
+          identical(widget.controller, widget.editing!.controller),
+      'An editing session must use the same controller as its editor.',
+    );
+  }
+
+  @override
+  void didUpdateWidget(DiagramEditor<C, L> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.editing != oldWidget.editing) {
+      oldWidget.editing?.removeListener(_selectionChanged);
+      _listenToSelection();
+    }
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.detachCanvas(_repaintKey);
+      _repaintKey = widget.controller.attachCanvas();
+      _linkDown = null;
+      _linkSegmentIndex = null;
+    }
+    if (oldWidget.editing != widget.editing || !_defaultDrag) _endDrag();
+    if (oldWidget.editing != widget.editing ||
+        oldWidget.enableDefaultLinkControl != widget.enableDefaultLinkControl ||
+        oldWidget.enableDefaultJointControl !=
+            widget.enableDefaultJointControl) {
+      _endLinkEdit();
+    }
+    if (_panning &&
+        (oldWidget.controller != widget.controller ||
+            !widget.enableDefaultPanZoom)) {
+      oldWidget.controller.handleCanvasScaleEnd(ScaleEndDetails());
+      _panning = false;
+    }
+    _applyAligner();
   }
 
   @override
   void dispose() {
-    // Only dispose the animation controller if we created it
-    if (widget.enableDefaultPanZoom) {
-      widget.controller.animationController?.dispose();
-      widget.controller.animationController = null;
-    }
+    widget.editing?.removeListener(_selectionChanged);
+    _endDrag();
+    _endLinkEdit();
+    if (_panning) widget.controller.handleCanvasScaleEnd(ScaleEndDetails());
+    widget.controller.detachCanvas(_repaintKey);
     super.dispose();
+  }
+
+  bool get _additiveSelection => HardwareKeyboard.instance.isShiftPressed;
+
+  void _startDrag(String id, ScaleStartDetails details) {
+    _endDrag();
+    final editing = widget.editing;
+    if (editing == null) return;
+    if (!editing.selectedIds.contains(id)) {
+      editing.select(id, additive: _additiveSelection);
+    }
+    _dragEditing = editing..beginTransaction();
+  }
+
+  void _updateDrag(String id, ScaleUpdateDetails details) {
+    if (details.focalPointDelta == Offset.zero) return;
+    final editing = _dragEditing;
+    if (editing != null) {
+      editing.moveSelection(details.focalPointDelta);
+    } else {
+      widget.controller.moveComponentWithChildren(id, details.focalPointDelta);
+    }
+  }
+
+  void _endDrag() {
+    final editing = _dragEditing;
+    _dragEditing = null;
+    editing?.endTransaction();
   }
 
   // ===========================================================================
@@ -255,6 +363,7 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>>
 
   void _onCanvasScaleStart(ScaleStartDetails details) {
     if (widget.enableDefaultPanZoom) {
+      _panning = true;
       widget.controller.handleCanvasScaleStart(details);
     }
     widget.onCanvasScaleStart?.call(details);
@@ -270,6 +379,7 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>>
   void _onCanvasScaleEnd(ScaleEndDetails details) {
     if (widget.enableDefaultPanZoom) {
       widget.controller.handleCanvasScaleEnd(details);
+      _panning = false;
     }
     widget.onCanvasScaleEnd?.call(details);
   }
@@ -290,24 +400,34 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>>
 
   void _onLinkScaleStart(String linkId, ScaleStartDetails details) {
     if (widget.enableDefaultLinkControl) {
-      _linkSegmentIndex =
-          widget.controller.handleLinkScaleStart(linkId, details);
+      _startLinkEdit();
+      _linkSegmentIndex = widget.controller.handleLinkScaleStart(
+        linkId,
+        details,
+        grabPosition: _linkDown?.$1 == linkId ? _linkDown?.$2 : null,
+      );
     }
     widget.onLinkScaleStart?.call(linkId, details);
   }
 
   void _onLinkScaleUpdate(String linkId, ScaleUpdateDetails details) {
     if (widget.enableDefaultLinkControl) {
-      widget.controller
-          .handleLinkScaleUpdate(linkId, details, _linkSegmentIndex);
+      widget.controller.handleLinkScaleUpdate(
+        linkId,
+        details,
+        _linkSegmentIndex,
+      );
     }
     widget.onLinkScaleUpdate?.call(linkId, details);
   }
 
   void _onLinkLongPressStart(String linkId, LongPressStartDetails details) {
     if (widget.enableDefaultLinkControl) {
-      _linkSegmentIndex =
-          widget.controller.handleLinkLongPressStart(linkId, details);
+      _startLinkEdit();
+      _linkSegmentIndex = widget.controller.handleLinkLongPressStart(
+        linkId,
+        details,
+      );
     }
     widget.onLinkLongPressStart?.call(linkId, details);
   }
@@ -317,8 +437,11 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>>
     LongPressMoveUpdateDetails details,
   ) {
     if (widget.enableDefaultLinkControl) {
-      widget.controller
-          .handleLinkLongPressMoveUpdate(linkId, details, _linkSegmentIndex);
+      widget.controller.handleLinkLongPressMoveUpdate(
+        linkId,
+        details,
+        _linkSegmentIndex,
+      );
     }
     widget.onLinkLongPressMoveUpdate?.call(linkId, details);
   }
@@ -348,7 +471,12 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>>
       builder: (context, _) {
         return DiagramCanvas<C, L>(
           controller: widget.controller,
-          animationController: widget.controller.animationController,
+          repaintKey: _repaintKey,
+          cullOffscreen: widget.cullOffscreen,
+          cullMargin: widget.cullMargin,
+          onLinkPointerDown: widget.enableDefaultLinkControl
+              ? (id, point) => _linkDown = (id, point)
+              : null,
           componentBuilder: widget.componentBuilder,
           componentOverlayBuilder: widget.componentOverlayBuilder,
           componentUnderlayBuilder: widget.componentUnderlayBuilder,
@@ -357,7 +485,7 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>>
           foregroundBuilder: widget.foregroundBuilder,
           linksOnTop: widget.linksOnTop,
           // Canvas
-          onCanvasTap: widget.onCanvasTap,
+          onCanvasTap: widget.onCanvasTap ?? widget.editing?.clearSelection,
           onCanvasTapDown: widget.onCanvasTapDown,
           onCanvasTapUp: widget.onCanvasTapUp,
           onCanvasLongPress: widget.onCanvasLongPress,
@@ -365,12 +493,27 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>>
           onCanvasLongPressMoveUpdate: widget.onCanvasLongPressMoveUpdate,
           onCanvasLongPressEnd: widget.onCanvasLongPressEnd,
           onCanvasLongPressUp: widget.onCanvasLongPressUp,
-          onCanvasScaleStart: _onCanvasScaleStart,
-          onCanvasScaleUpdate: _onCanvasScaleUpdate,
-          onCanvasScaleEnd: _onCanvasScaleEnd,
-          onCanvasPointerSignal: _onCanvasPointerSignal,
+          onCanvasScaleStart: widget.enableDefaultPanZoom
+              ? _onCanvasScaleStart
+              : widget.onCanvasScaleStart,
+          onCanvasScaleUpdate: widget.enableDefaultPanZoom
+              ? _onCanvasScaleUpdate
+              : widget.onCanvasScaleUpdate,
+          onCanvasScaleEnd: widget.enableDefaultPanZoom
+              ? _onCanvasScaleEnd
+              : widget.onCanvasScaleEnd,
+          onCanvasPointerSignal: widget.enableDefaultPanZoom
+              ? _onCanvasPointerSignal
+              : widget.onCanvasPointerSignal,
           // Component
-          onComponentTap: widget.onComponentTap,
+          onComponentTap:
+              widget.onComponentTap ??
+              (widget.editing == null
+                  ? null
+                  : (id) => widget.editing!.select(
+                      id,
+                      additive: _additiveSelection,
+                    )),
           onComponentTapDown: widget.onComponentTapDown,
           onComponentTapUp: widget.onComponentTapUp,
           onComponentLongPress: widget.onComponentLongPress,
@@ -378,33 +521,73 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>>
           onComponentLongPressMoveUpdate: widget.onComponentLongPressMoveUpdate,
           onComponentLongPressEnd: widget.onComponentLongPressEnd,
           onComponentLongPressUp: widget.onComponentLongPressUp,
-          onComponentScaleStart: widget.onComponentScaleStart,
-          onComponentScaleUpdate: widget.onComponentScaleUpdate,
-          onComponentScaleEnd: widget.onComponentScaleEnd,
+          onComponentScaleStart: _defaultDrag
+              ? _startDrag
+              : widget.onComponentScaleStart,
+          onComponentScaleUpdate: _defaultDrag
+              ? _updateDrag
+              : widget.onComponentScaleUpdate,
+          onComponentScaleEnd: _defaultDrag
+              ? (id, d) => _endDrag()
+              : widget.onComponentScaleEnd,
           onComponentPointerSignal: widget.onComponentPointerSignal,
           // Link — compose with defaults
           onLinkTap: widget.onLinkTap,
           onLinkTapDown: widget.onLinkTapDown,
-          onLinkTapUp: _onLinkTapUp,
+          onLinkTapUp: widget.enableDefaultLinkControl
+              ? _onLinkTapUp
+              : widget.onLinkTapUp,
           onLinkLongPress: widget.onLinkLongPress,
-          onLinkLongPressStart: _onLinkLongPressStart,
-          onLinkLongPressMoveUpdate: _onLinkLongPressMoveUpdate,
-          onLinkLongPressEnd: widget.onLinkLongPressEnd,
+          onLinkLongPressStart: widget.enableDefaultLinkControl
+              ? _onLinkLongPressStart
+              : widget.onLinkLongPressStart,
+          onLinkLongPressMoveUpdate: widget.enableDefaultLinkControl
+              ? _onLinkLongPressMoveUpdate
+              : widget.onLinkLongPressMoveUpdate,
+          onLinkLongPressEnd: widget.enableDefaultLinkControl
+              ? (id, d) {
+                  _endLinkEdit();
+                  widget.onLinkLongPressEnd?.call(id, d);
+                }
+              : widget.onLinkLongPressEnd,
           onLinkLongPressUp: widget.onLinkLongPressUp,
-          onLinkScaleStart: _onLinkScaleStart,
-          onLinkScaleUpdate: _onLinkScaleUpdate,
-          onLinkScaleEnd: widget.onLinkScaleEnd,
+          onLinkScaleStart: widget.enableDefaultLinkControl
+              ? _onLinkScaleStart
+              : widget.onLinkScaleStart,
+          onLinkScaleUpdate: widget.enableDefaultLinkControl
+              ? _onLinkScaleUpdate
+              : widget.onLinkScaleUpdate,
+          onLinkScaleEnd: widget.enableDefaultLinkControl
+              ? (id, d) {
+                  _endLinkEdit();
+                  widget.onLinkScaleEnd?.call(id, d);
+                }
+              : widget.onLinkScaleEnd,
           onLinkPointerSignal: widget.onLinkPointerSignal,
           // Joint — compose with defaults
           onLinkJointTap: widget.onLinkJointTap,
-          onLinkJointLongPress: _onJointLongPress,
+          onLinkJointLongPress: widget.enableDefaultJointControl
+              ? _onJointLongPress
+              : widget.onLinkJointLongPress,
           onLinkJointLongPressStart: widget.onLinkJointLongPressStart,
           onLinkJointLongPressMoveUpdate: widget.onLinkJointLongPressMoveUpdate,
           onLinkJointLongPressEnd: widget.onLinkJointLongPressEnd,
           onLinkJointLongPressUp: widget.onLinkJointLongPressUp,
-          onLinkJointScaleStart: widget.onLinkJointScaleStart,
-          onLinkJointScaleUpdate: _onJointScaleUpdate,
-          onLinkJointScaleEnd: widget.onLinkJointScaleEnd,
+          onLinkJointScaleStart: widget.enableDefaultJointControl
+              ? (index, id, d) {
+                  _startLinkEdit();
+                  widget.onLinkJointScaleStart?.call(index, id, d);
+                }
+              : widget.onLinkJointScaleStart,
+          onLinkJointScaleUpdate: widget.enableDefaultJointControl
+              ? _onJointScaleUpdate
+              : widget.onLinkJointScaleUpdate,
+          onLinkJointScaleEnd: widget.enableDefaultJointControl
+              ? (index, id, d) {
+                  _endLinkEdit();
+                  widget.onLinkJointScaleEnd?.call(index, id, d);
+                }
+              : widget.onLinkJointScaleEnd,
         );
       },
     );

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Immutable configuration for the diagram canvas.
 class CanvasConfig {
@@ -8,19 +8,19 @@ class CanvasConfig {
     this.minScale = 0.1,
     this.maxScale = 8,
     this.mouseScrollSpeed = 0.8,
-    this.backgroundColor = Colors.white,
+    this.backgroundColor = const Color(0xffffffff),
     this.enablePan = true,
     this.enableZoom = true,
-  })  : assert(minScale > 0, 'minScale must be positive'),
-        assert(maxScale > minScale, 'maxScale must be greater than minScale'),
-        assert(
-          initialScale >= minScale && initialScale <= maxScale,
-          'initialScale must be between minScale and maxScale',
-        ),
-        assert(
-          mouseScrollSpeed > 0 && mouseScrollSpeed < 1,
-          'mouseScrollSpeed must be between 0 and 1 (exclusive)',
-        );
+  }) : assert(minScale > 0, 'minScale must be positive'),
+       assert(maxScale > minScale, 'maxScale must be greater than minScale'),
+       assert(
+         initialScale >= minScale && initialScale <= maxScale,
+         'initialScale must be between minScale and maxScale',
+       ),
+       assert(
+         mouseScrollSpeed > 0 && mouseScrollSpeed < 1,
+         'mouseScrollSpeed must be between 0 and 1 (exclusive)',
+       );
 
   /// Initial canvas scale. Defaults to 1.0.
   final double initialScale;
@@ -37,7 +37,7 @@ class CanvasConfig {
   /// Speed of mouse wheel zoom. Defaults to 0.8.
   final double mouseScrollSpeed;
 
-  /// Canvas background color. Defaults to [Colors.white].
+  /// Canvas background color. Defaults to white.
   final Color backgroundColor;
 
   /// Whether panning is enabled. Defaults to true.

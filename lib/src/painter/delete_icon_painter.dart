@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// Paints a delete icon (X in a circle) at a given location.
 class DeleteIconPainter extends CustomPainter {
@@ -20,14 +20,14 @@ class DeleteIconPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.8)
+      ..color = const Color(0xffffffff).withValues(alpha: 0.8)
       ..style = PaintingStyle.fill;
 
     canvas.drawCircle(location, radius, paint);
 
     paint
       ..style = PaintingStyle.stroke
-      ..color = Colors.grey
+      ..color = const Color(0xff9e9e9e)
       ..strokeWidth = 2;
 
     canvas.drawCircle(location, radius, paint);

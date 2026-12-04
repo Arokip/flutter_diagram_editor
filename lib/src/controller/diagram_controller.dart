@@ -70,6 +70,8 @@ class DiagramController<C, L> with ChangeNotifier {
   }
 
   final _DiagramDocument<C, L> _document;
+
+  /// Initial camera, scale limits and interaction preferences for this view.
   final CanvasConfig canvasConfig;
   Map<String, ComponentData<C>> get _components => _document.components;
   Map<String, LinkData<L>> get _links => _document.links;
@@ -234,14 +236,17 @@ class DiagramController<C, L> with ChangeNotifier {
     if (width <= 0 || height <= 0 || components.isEmpty) return;
     Rect? bounds;
     for (final component in components.values) {
-      final rect = component.position & component.size;
+      var rect = component.position & component.size;
+      for (final anchor in component.ports.values) {
+        final point =
+            component.position + component.getPointOnComponent(anchor);
+        rect = rect.expandToInclude(Rect.fromPoints(point, point));
+      }
       bounds = bounds?.expandToInclude(rect) ?? rect;
     }
     var extent = bounds!;
     for (final link in links.values) {
-      for (final point in link.routedPoints) {
-        extent = extent.expandToInclude(Rect.fromPoints(point, point));
-      }
+      extent = extent.expandToInclude(link.paintBounds);
     }
     final scale = math
         .min(width / extent.width, height / extent.height)
@@ -275,11 +280,17 @@ class DiagramController<C, L> with ChangeNotifier {
     return _document.sorted!;
   }
 
+  /// Whether a component with this exact case-sensitive ID is present.
   bool componentExists(String id) => _components.containsKey(id);
+
+  /// Looks up a live component by ID. Throws [ArgumentError] for an unknown
+  /// ID.
   ComponentData<C> getComponent(String id) =>
       _components[id] ??
       (throw ArgumentError.value(id, 'id', 'Unknown component'));
 
+  /// Attaches a standalone component and returns its stable ID. Register
+  /// parents and links after both endpoints have been added.
   String addComponent(ComponentData<C> component) {
     if (componentExists(component.id)) {
       throw ArgumentError('Duplicate component ID: ${component.id}');
@@ -296,6 +307,8 @@ class DiagramController<C, L> with ChangeNotifier {
     return component.id;
   }
 
+  /// Deletes one component and its incident links. Direct children become
+  /// roots and keep their document positions.
   void removeComponent(String componentId) {
     final node = getComponent(componentId);
     batch(() {
@@ -320,12 +333,14 @@ class DiagramController<C, L> with ChangeNotifier {
     return result;
   }
 
+  /// Deletes the subtree rooted at [componentId] and every incident link.
   void removeComponentWithChildren(String componentId) => batch(() {
     for (final id in _subtrees([componentId]).toList().reversed) {
       removeComponent(id);
     }
   });
 
+  /// Clears the shared graph in one document notification.
   void removeAllComponents() {
     if (_components.isEmpty) return;
     _document.clear();
@@ -382,6 +397,8 @@ class DiagramController<C, L> with ChangeNotifier {
     });
   }
 
+  /// Sets an absolute top-left position in diagram units and realigns
+  /// connected links. See [moveComponentWithChildren] to move a subtree.
   void setComponentPosition(String componentId, Offset position) =>
       getComponent(componentId).setPosition(position);
 
@@ -389,15 +406,38 @@ class DiagramController<C, L> with ChangeNotifier {
   void resizeComponent(String componentId, Offset deltaSize) =>
       getComponent(componentId).resizeDelta(deltaSize);
 
+  /// Sets the size in diagram units. The new size must meet the node minimum.
   void setComponentSize(String componentId, Size size) =>
       getComponent(componentId).setSize(size);
+
+  /// Replaces the named anchors on a node and repositions attached edges.
+  ///
+  /// Removing an anchor with incident edges throws [StateError]. Remove the
+  /// corresponding links first, or keep that name in the replacement map.
+  void setComponentPorts(String componentId, Map<String, Alignment> ports) {
+    final node = getComponent(componentId);
+    for (final connection in node.connections) {
+      final edge = getLink(connection.linkId);
+      final port = connection is OutgoingConnection
+          ? edge.sourcePort
+          : edge.targetPort;
+      if (port != null && !ports.containsKey(port)) {
+        throw StateError('Port "$port" is still used by link "${edge.id}"');
+      }
+    }
+    node.replacePorts(ports, _document.indexes[componentId]!);
+  }
+
+  /// Replaces the typed payload and notifies the node and document listeners.
   void setComponentData(String componentId, C? data) =>
       getComponent(componentId).data = data;
 
+  /// Signals an in-place payload edit so node widgets and autosave update.
   void updateComponent(String? componentId) {
     if (componentId != null) getComponent(componentId).updateComponent();
   }
 
+  /// Disconnects all incoming and outgoing links, including self-links.
   void removeComponentLinks(String componentId) => batch(() {
     final ids = getComponent(
       componentId,
@@ -407,21 +447,26 @@ class DiagramController<C, L> with ChangeNotifier {
     }
   });
 
+  /// Sets the stacking index. Equal indices retain insertion order.
   void setComponentZOrder(String componentId, int zOrder) =>
       getComponent(componentId).zOrder = zOrder;
 
+  /// Moves one node above all other nodes and returns its new stacking index.
   int bringToFront(String componentId) {
     final node = getComponent(componentId);
     return node.zOrder =
         _components.values.map((c) => c.zOrder).reduce(math.max) + 1;
   }
 
+  /// Moves one node behind all other nodes and returns its new stacking
+  /// index.
   int sendToBack(String componentId) {
     final node = getComponent(componentId);
     return node.zOrder =
         _components.values.map((c) => c.zOrder).reduce(math.min) - 1;
   }
 
+  /// Raises an entire subtree, parent first. Returns the new parent index.
   int bringToFrontWithChildren(String componentId) => batch(() {
     final nodes = _subtrees([componentId]).toList();
     final base = bringToFront(componentId);
@@ -431,6 +476,7 @@ class DiagramController<C, L> with ChangeNotifier {
     return base;
   });
 
+  /// Lowers an entire subtree, parent first. Returns the new parent index.
   int sendToBackWithChildren(String componentId) => batch(() {
     final nodes = _subtrees([componentId]).toList();
     final base =
@@ -460,6 +506,7 @@ class DiagramController<C, L> with ChangeNotifier {
     });
   }
 
+  /// Detaches a child from its parent without moving or deleting either node.
   void removeComponentParent(String componentId) {
     final node = getComponent(componentId);
     final parent = _components[node.parentId];
@@ -473,7 +520,11 @@ class DiagramController<C, L> with ChangeNotifier {
   }
 
   Map<String, LinkData<L>> get links => UnmodifiableMapView(_links);
+
+  /// Whether the document contains the given directed edge ID.
   bool linkExists(String id) => _links.containsKey(id);
+
+  /// Looks up a live edge. Throws [ArgumentError] for an unknown ID.
   LinkData<L> getLink(String id) =>
       _links[id] ?? (throw ArgumentError.value(id, 'id', 'Unknown link'));
 
@@ -550,6 +601,7 @@ class DiagramController<C, L> with ChangeNotifier {
     return linkId;
   }
 
+  /// Removes an edge and its incoming and outgoing connection records.
   void removeLink(String linkId) {
     final link = getLink(linkId);
     batch(() {
@@ -564,6 +616,7 @@ class DiagramController<C, L> with ChangeNotifier {
     });
   }
 
+  /// Disconnects every edge while retaining components and hierarchy.
   void removeAllLinks() {
     if (_links.isEmpty) return;
     batch(() {
@@ -580,30 +633,48 @@ class DiagramController<C, L> with ChangeNotifier {
     });
   }
 
+  /// Replaces the typed edge payload and notifies document listeners.
   void setLinkData(String linkId, L? data) => getLink(linkId).data = data;
+
+  /// Replaces the appearance of an existing edge in every attached view.
   void setLinkStyle(String linkId, LinkStyle style) =>
       getLink(linkId).linkStyle = style;
+
+  /// Changes the route while preserving link identity and editable waypoints.
+  void setLinkRouting(String linkId, LinkRouting routing) =>
+      getLink(linkId).routing = routing;
 
   /// Inserts a manual joint on the given segment at an editor-local position.
   void insertLinkJoint(String linkId, Offset position, int index) =>
       getLink(linkId).insertMiddlePoint(fromCanvasCoordinates(position), index);
 
+  /// Moves an existing manual joint to an absolute editor-local pixel
+  /// position.
   void setLinkJointPosition(String linkId, Offset position, int index) =>
       getLink(
         linkId,
       ).setMiddlePointPosition(fromCanvasCoordinates(position), index);
 
+  /// Moves an existing manual joint by a delta in editor-local pixels.
   void moveLinkJoint(String linkId, Offset offset, int index) =>
       getLink(linkId).moveMiddlePoint(offset / canvasScale, index);
 
+  /// Deletes a manual joint. The two endpoints are fixed to their nodes.
   void removeLinkJoint(String linkId, int index) =>
       getLink(linkId).removeMiddlePoint(index);
 
+  /// Translates manual joints in editor-local pixels, preserving both
+  /// endpoints.
   void moveAllLinkJoints(String linkId, Offset offset) =>
       getLink(linkId).moveAllMiddlePoints(offset / canvasScale);
+
+  /// Shows the draggable manual joint handles for this edge.
   void showLinkJoints(String linkId) => getLink(linkId).showJoints();
+
+  /// Hides joint handles while preserving their saved positions.
   void hideLinkJoints(String linkId) => getLink(linkId).hideJoints();
 
+  /// Hides joint controls on every edge.
   void hideAllLinkJoints() {
     for (final link in _links.values) {
       link.hideJoints();
@@ -614,9 +685,11 @@ class DiagramController<C, L> with ChangeNotifier {
     linkId,
   ).determineLinkSegmentIndex(tapPosition, _position, canvasScale);
 
+  /// Recomputes the anchor positions for one edge using the current aligner.
   void updateLinkEndpoints(String linkId) =>
       _document.updateEndpoints(getLink(linkId));
 
+  /// Recomputes anchors on all edges incident to the component.
   void updateLinks(String componentId) =>
       batch(() => _document.updateLinks(getComponent(componentId)));
 
@@ -627,6 +700,33 @@ class DiagramController<C, L> with ChangeNotifier {
       links: _links.values.toList(),
     ),
   );
+
+  /// Exports the given components and links whose two endpoints are included.
+  /// Descendants are included by default. Parents outside the export are
+  /// detached. Codecs run only for payloads present in the exported graph.
+  String serializeSubgraph(
+    Iterable<String> componentIds, {
+    bool includeDescendants = true,
+  }) {
+    final ids = includeDescendants
+        ? _subtrees(componentIds)
+        : componentIds.map((id) => getComponent(id).id).toSet();
+    return _document.serializer.serialize(
+      DiagramData<C, L>(
+        components: _components.values
+            .where((node) => ids.contains(node.id))
+            .toList(),
+        links: _links.values
+            .where(
+              (edge) =>
+                  ids.contains(edge.sourceComponentId) &&
+                  ids.contains(edge.targetComponentId),
+            )
+            .toList(),
+      ),
+      subgraph: true,
+    );
+  }
 
   /// Validates a complete document and atomically applies it to all views.
   /// Merge rejects ID collisions. Replace keeps the existing viewport.

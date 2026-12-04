@@ -90,8 +90,18 @@ class _DiagramShortcutsState<C, L> extends State<DiagramShortcuts<C, L>> {
     autofocus: widget.autofocus,
     onKeyEvent: handle,
     child: Listener(
-      onPointerDown: (_) {
-        if (!focus.hasFocus) focus.requestFocus();
+      onPointerDown: (event) {
+        if (!focus.hasFocus) {
+          focus.requestFocus();
+          return;
+        }
+        final field = FocusManager.instance.primaryFocus?.context
+            ?.findAncestorStateOfType<EditableTextState>()
+            ?.renderEditable;
+        if (field != null &&
+            !field.size.contains(field.globalToLocal(event.position))) {
+          focus.requestFocus();
+        }
       },
       child: widget.child,
     ),

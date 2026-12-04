@@ -11,7 +11,20 @@ class ComponentHighlightPainter extends CustomPainter {
     this.strokeWidth = 2,
     this.dashWidth = 10,
     this.dashSpace = 5,
-  });
+  }) {
+    if (!width.isFinite ||
+        !height.isFinite ||
+        width < 0 ||
+        height < 0 ||
+        !strokeWidth.isFinite ||
+        strokeWidth < 0 ||
+        !dashWidth.isFinite ||
+        !dashSpace.isFinite) {
+      throw ArgumentError(
+        'Highlight geometry must be finite and dimensions nonnegative.',
+      );
+    }
+  }
 
   /// Width of the highlight rectangle.
   final double width;
@@ -38,7 +51,14 @@ class ComponentHighlightPainter extends CustomPainter {
       ..strokeWidth = strokeWidth
       ..style = PaintingStyle.stroke;
 
-    if (dashWidth <= 0 || dashSpace <= 0) {
+    // Below pixel resolution a solid outline is visually equivalent. Limit
+    // path complexity for exceptionally large user-defined components.
+    final pitch = dashWidth + dashSpace;
+    if (dashWidth <= 0 ||
+        dashSpace <= 0 ||
+        pitch < 1 ||
+        width / pitch > 4096 ||
+        height / pitch > 4096) {
       canvas.drawRect(Rect.fromLTWH(0, 0, width, height), paint);
       return;
     }

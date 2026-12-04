@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 
 /// Immutable configuration for the diagram canvas.
 class CanvasConfig {
+  /// Configures the initial viewport, navigation limits and canvas
+  /// background.
   const CanvasConfig({
     this.initialScale = 1,
     this.initialPosition = Offset.zero,

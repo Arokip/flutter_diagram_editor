@@ -6,6 +6,8 @@ typedef DiagramSnapResult = ({Offset position, double? guideX, double? guideY});
 /// Snaps a moving node to a grid or nearby edges and centers.
 /// [tolerance] is measured in logical viewport pixels.
 class DiagramSnap {
+  /// Configures grid and node alignment. Set [gridSize] to zero to disable
+  /// the grid, or [alignToNodes] to false to ignore neighboring nodes.
   const DiagramSnap({
     this.gridSize = 16,
     this.tolerance = 6,
@@ -13,10 +15,17 @@ class DiagramSnap {
   }) : assert(gridSize >= 0, 'gridSize must be non-negative'),
        assert(tolerance >= 0, 'tolerance must be non-negative');
 
+  /// Grid spacing in diagram units.
   final double gridSize;
+
+  /// Maximum correction in viewport pixels, independently along each axis.
   final double tolerance;
+
+  /// Whether neighbor edges and centers are eligible alignment targets.
   final bool alignToNodes;
 
+  /// Snaps a proposed top-left position. Supply unselected diagram-space
+  /// neighbor bounds and the current viewport scale.
   DiagramSnapResult snapPosition(
     Offset proposed, {
     required Size size,

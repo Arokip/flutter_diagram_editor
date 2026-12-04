@@ -13,7 +13,17 @@ class WorkflowExample extends StatefulWidget {
 }
 
 class _WorkflowExampleState extends State<WorkflowExample> {
+  static const wire = LinkStyle(
+    color: Color(0xff355e85),
+    arrowType: ArrowType.chevron,
+    lineWidth: 2,
+    arrowSize: 8,
+    sourceGap: 6,
+    targetGap: 8,
+  );
   final diagram = DiagramController<String, void>(
+    connectionValidator: (source, from, target, to) =>
+        source.id != target.id && from == 'out' && to == 'in',
     componentDataCodec: JsonCodec(
       encode: (label) => {'label': label},
       decode: (json) => json['label'] as String,
@@ -33,8 +43,8 @@ class _WorkflowExampleState extends State<WorkflowExample> {
       targetComponentId: second,
       sourcePort: 'out',
       targetPort: 'in',
-      routing: LinkRouting.orthogonal,
-      linkStyle: const LinkStyle(arrowType: ArrowType.pointedArrow),
+      routing: LinkRouting.smooth,
+      linkStyle: wire,
     );
     editing = DiagramEditing(diagram);
   }
@@ -44,7 +54,7 @@ class _WorkflowExampleState extends State<WorkflowExample> {
       position: position,
       size: const Size(116, 56),
       data: 'Step ${next++}',
-      ports: const {'in': Alignment.centerLeft, 'out': Alignment.centerRight},
+      ports: const {'in': Alignment(-1.08, 0), 'out': Alignment(1.08, 0)},
     ),
   );
 
@@ -101,7 +111,10 @@ class _WorkflowExampleState extends State<WorkflowExample> {
         ),
         const Padding(
           padding: EdgeInsets.all(8),
-          child: Text('Tap empty space to add a step. Drag a step to move it.'),
+          child: Text(
+            'Tap the canvas to add a step. '
+            'Drag a right port to a left port to connect.',
+          ),
         ),
         Expanded(
           child: DiagramShortcuts(
@@ -109,20 +122,26 @@ class _WorkflowExampleState extends State<WorkflowExample> {
             child: DiagramEditor<String, void>(
               controller: diagram,
               editing: editing,
+              portBuilder: (_, node, name) => DiagramPortHandle<String, void>(
+                canStart: name == 'out',
+                canAccept: name == 'in',
+                color: name == 'out'
+                    ? const Color(0xff235c8a)
+                    : const Color(0xff386758),
+                routing: LinkRouting.smooth,
+                linkStyle: wire,
+              ),
               onCanvasTapUp: (event) =>
                   addNode(diagram.viewportToDiagram(event.localPosition)),
-              componentBuilder: (context, node) => ListenableBuilder(
-                listenable: editing,
-                builder: (context, _) => DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: editing.selectedIds.contains(node.id)
-                        ? const Color(0xff9ee4d2)
-                        : const Color(0xffd5ecff),
-                    border: Border.all(),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Center(child: Text(node.data ?? 'Step')),
+              componentBuilder: (context, node) => DecoratedBox(
+                decoration: BoxDecoration(
+                  color: editing.selectedIds.contains(node.id)
+                      ? const Color(0xff9ee4d2)
+                      : const Color(0xffd5ecff),
+                  border: Border.all(),
+                  borderRadius: BorderRadius.circular(8),
                 ),
+                child: Center(child: Text(node.data ?? 'Step')),
               ),
             ),
           ),

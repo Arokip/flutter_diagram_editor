@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 /// Static utility methods for 2D vector operations using [Offset].
@@ -24,7 +26,11 @@ class VectorUtils {
 
   /// Returns the unit (normalized) vector of [vector].
   static Offset normalizeVector(Offset vector) {
-    return vector.distance == 0 ? vector : vector / vector.distance;
+    final largest = math.max(vector.dx.abs(), vector.dy.abs());
+    if (largest == 0) return Offset.zero;
+    // Keep squared components in range at very large or very small scales.
+    final scaled = vector / largest;
+    return scaled / scaled.distance;
   }
 
   /// Returns the start of a shortened line from [point1] to [point2].

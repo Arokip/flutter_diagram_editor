@@ -57,17 +57,20 @@ class _DiagramDocument<C, L> {
     indexes[node.id] = node.attachToDocument();
     components[node.id] = node;
     var bounds = node.position & node.size;
+    var ports = node.ports;
     var z = node.zOrder;
     void onNode() {
       batch(() {
         final next = node.position & node.size;
-        if (next != bounds) {
+        final portsChanged = !identical(ports, node.ports);
+        if (next != bounds || portsChanged) {
+          ports = node.ports;
           bounds = next;
           updateLinks(node);
         }
         final reordered = z != node.zOrder;
         z = node.zOrder;
-        changed(structural: reordered);
+        changed(structural: reordered || portsChanged);
       });
     }
 
@@ -76,10 +79,7 @@ class _DiagramDocument<C, L> {
   }
 
   (Rect, Rect)? _portBounds(LinkData<L> edge) {
-    if (edge.routing != LinkRouting.orthogonal ||
-        edge.sourcePort == null ||
-        edge.targetPort == null ||
-        edge.sourceComponentId == edge.targetComponentId) {
+    if (edge.sourceComponentId == edge.targetComponentId) {
       return null;
     }
     final source = components[edge.sourceComponentId]!;

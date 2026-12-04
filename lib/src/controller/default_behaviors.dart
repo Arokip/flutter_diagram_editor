@@ -1,6 +1,8 @@
 import 'package:diagram_editor/src/controller/diagram_controller.dart';
+import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
+import 'package:meta/meta.dart' show internal;
 
 /// Default pan and zoom behavior for the canvas.
 ///
@@ -81,8 +83,10 @@ extension DefaultCanvasBehaviors<C, L> on DiagramController<C, L> {
 extension DefaultLinkBehaviors<C, L> on DiagramController<C, L> {
   /// Call on link tap up — shows joints.
   void handleLinkTapUp(String linkId, TapUpDetails details) {
+    final edge = links[linkId];
+    if (edge == null) return;
     hideAllLinkJoints();
-    showLinkJoints(linkId);
+    if (identical(links[linkId], edge)) edge.showJoints();
   }
 
   /// Call on link scale start — inserts a new joint at the tapped segment.
@@ -91,16 +95,33 @@ extension DefaultLinkBehaviors<C, L> on DiagramController<C, L> {
     ScaleStartDetails details, {
     Offset? grabPosition,
   }) {
-    hideAllLinkJoints();
-    showLinkJoints(linkId);
-    final segmentIndex = determineLinkSegmentIndex(
+    final held = startLinkJointDrag(
       linkId,
       grabPosition ?? details.localFocalPoint,
+      details.localFocalPoint,
     );
-    if (segmentIndex != null) {
-      insertLinkJoint(linkId, details.localFocalPoint, segmentIndex);
-    }
-    return segmentIndex;
+    return held?.$1.indexOfJoint(held.$2);
+  }
+
+  @internal
+  (LinkData<L>, Object)? startLinkJointDrag(
+    String id,
+    Offset hit,
+    Offset position,
+  ) {
+    final edge = links[id];
+    if (edge == null) return null;
+    hideAllLinkJoints();
+    edge.showJoints();
+    if (!identical(links[id], edge)) return null;
+    final index = edge.determineLinkSegmentIndex(
+      hit,
+      canvasPosition,
+      canvasScale,
+    );
+    if (index == null) return null;
+    final token = edge.insertTrackedJoint(viewportToDiagram(position), index);
+    return (edge, token);
   }
 
   /// Call on link scale update — moves the joint being dragged.
@@ -116,16 +137,12 @@ extension DefaultLinkBehaviors<C, L> on DiagramController<C, L> {
 
   /// Call on link long press start — inserts a new joint.
   int? handleLinkLongPressStart(String linkId, LongPressStartDetails details) {
-    hideAllLinkJoints();
-    showLinkJoints(linkId);
-    final segmentIndex = determineLinkSegmentIndex(
+    final held = startLinkJointDrag(
       linkId,
       details.localPosition,
+      details.localPosition,
     );
-    if (segmentIndex != null) {
-      insertLinkJoint(linkId, details.localPosition, segmentIndex);
-    }
-    return segmentIndex;
+    return held?.$1.indexOfJoint(held.$2);
   }
 
   /// Call on link long press move update — moves the joint being dragged.

@@ -24,4 +24,5 @@ export 'src/painter/grid_painter.dart';
 export 'src/util/link_attachment.dart';
 export 'src/util/vector_utils.dart';
 export 'src/widget/diagram_editor.dart';
-export 'src/widget/diagram_port_handle.dart';
+export 'src/widget/diagram_port_handle.dart'
+    show DiagramPortBuilder, DiagramPortHandle, DiagramPortState;

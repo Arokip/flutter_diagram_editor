@@ -1,12 +1,25 @@
 import 'dart:collection';
+import 'dart:math' as math;
+import 'dart:ui' show PathMetric;
 
 import 'package:diagram_editor/src/codec/json_codec.dart';
-
 import 'package:diagram_editor/src/model/link_style.dart';
 import 'package:flutter/widgets.dart';
+import 'package:meta/meta.dart' show internal;
+
+part 'link_geometry.dart';
 
 /// Connects editable anchors directly or with right-angle bends.
-enum LinkRouting { direct, orthogonal }
+enum LinkRouting {
+  /// Straight segments through the editable waypoints.
+  direct,
+
+  /// Right-angle segments with generated turns between editable waypoints.
+  orthogonal,
+
+  /// A cubic spline through each editable waypoint.
+  smooth,
+}
 
 /// A directed edge. Endpoints and manual joints are stored in document space.
 class LinkData<L> with ChangeNotifier {
@@ -17,10 +30,11 @@ class LinkData<L> with ChangeNotifier {
     required List<Offset> linkPoints,
     this.sourcePort,
     this.targetPort,
-    this.routing = LinkRouting.direct,
+    LinkRouting routing = LinkRouting.direct,
     LinkStyle? linkStyle,
     L? data,
-  }) : _points = List.of(linkPoints),
+  }) : _routing = routing,
+       _points = List.of(linkPoints),
        _linkStyle = linkStyle ?? const LinkStyle(),
        _data = data {
     if (id.trim().isEmpty) throw ArgumentError.value(id, 'id');
@@ -63,7 +77,16 @@ class LinkData<L> with ChangeNotifier {
   final String targetComponentId;
   final String? sourcePort;
   final String? targetPort;
-  final LinkRouting routing;
+  LinkRouting _routing;
+
+  /// The routing strategy for this connection.
+  LinkRouting get routing => _routing;
+  set routing(LinkRouting value) {
+    if (_routing == value) return;
+    _routing = value;
+    updateLink();
+  }
+
   final List<Offset> _points;
 
   /// Endpoint and user-placed joint coordinates, excluding automatic bends.
@@ -75,7 +98,6 @@ class LinkData<L> with ChangeNotifier {
       : null;
 
   (Rect, Rect)? _portBounds;
-  List<Offset>? _portRoute;
 
   // Orient the two opposite faces along one horizontal axis, route between
   // their rectangles, then transform the bends back into diagram coordinates.
@@ -83,17 +105,14 @@ class LinkData<L> with ChangeNotifier {
     final bounds = _portBounds;
     if (bounds == null) return null;
     final (source, target) = bounds;
-    final vertical =
-        (start.dy == source.bottom && end.dy == target.top) ||
-        (start.dy == source.top && end.dy == target.bottom);
-    if (!vertical &&
-        !(start.dx == source.right && end.dx == target.left) &&
-        !(start.dx == source.left && end.dx == target.right)) {
-      return null;
+    final out = _normal(start, source);
+    final into = _normal(end, target);
+    if (out == null || into == null) return null;
+    if (out != -into) {
+      return _sideRoute(start, end, out, into, source, target);
     }
-    final forward = vertical
-        ? start.dy == source.bottom
-        : start.dx == source.right;
+    final vertical = out.dy != 0;
+    final forward = vertical ? out.dy > 0 : out.dx > 0;
     final sign = forward ? 1.0 : -1.0;
     Offset project(Offset p) =>
         vertical ? Offset(sign * p.dy, p.dx) : Offset(sign * p.dx, p.dy);
@@ -136,6 +155,77 @@ class LinkData<L> with ChangeNotifier {
       ]);
     }
     return [start, ...bends.map(unproject), end];
+  }
+
+  // Same-side and perpendicular ports can need a channel around the two
+  // endpoint boxes. Prefer the shortest candidate that clears both interiors.
+  List<Offset> _sideRoute(
+    Offset start,
+    Offset end,
+    Offset out,
+    Offset into,
+    Rect source,
+    Rect target,
+  ) {
+    const gap = 16.0;
+    final a = start + out * gap;
+    final b = end + into * gap;
+    final hull = source.expandToInclude(target).inflate(gap);
+    final xs = [a.dx, b.dx, (a.dx + b.dx) / 2, hull.left, hull.right];
+    final ys = [a.dy, b.dy, (a.dy + b.dy) / 2, hull.top, hull.bottom];
+    Iterable<List<Offset>> channels() sync* {
+      yield [Offset(a.dx, b.dy)];
+      yield [Offset(b.dx, a.dy)];
+      for (final x in xs) {
+        yield [Offset(x, a.dy), Offset(x, b.dy)];
+      }
+      for (final y in ys) {
+        yield [Offset(a.dx, y), Offset(b.dx, y)];
+      }
+      for (final x in xs) {
+        for (final y in ys) {
+          yield [Offset(x, a.dy), Offset(x, y), Offset(b.dx, y)];
+          yield [Offset(a.dx, y), Offset(x, y), Offset(x, b.dy)];
+        }
+      }
+    }
+
+    List<Offset>? best;
+    var bestCrossings = 1 << 30;
+    var bestLength = double.infinity;
+    for (final channel in channels()) {
+      // Simplify runs in the same direction. Keep reversals for scoring.
+      final path = <Offset>[];
+      for (final p in [start, a, ...channel, b, end]) {
+        if (path.isNotEmpty && path.last == p) continue;
+        if (path.length > 1) {
+          final first = path.last - path[path.length - 2];
+          final next = p - path.last;
+          if ((first.dx == 0 && next.dx == 0 && first.dy * next.dy > 0) ||
+              (first.dy == 0 && next.dy == 0 && first.dx * next.dx > 0)) {
+            path.removeLast();
+          }
+        }
+        path.add(p);
+      }
+      var crossings = 0;
+      var length = 0.0;
+      for (var i = 1; i < path.length; i++) {
+        final segment = Rect.fromPoints(path[i - 1], path[i]);
+        if (source.overlaps(segment)) crossings++;
+        if (target.overlaps(segment)) crossings++;
+        length += (path[i] - path[i - 1]).distance;
+      }
+      // A tiny cost prefers fewer bends on equally long routes.
+      length += .001 * path.length;
+      if (crossings < bestCrossings ||
+          (crossings == bestCrossings && length < bestLength)) {
+        best = path;
+        bestLength = length;
+        bestCrossings = crossings;
+      }
+    }
+    return best!;
   }
 
   Rect? _loopBounds;
@@ -187,18 +277,95 @@ class LinkData<L> with ChangeNotifier {
     ];
   }
 
-  /// The polyline to draw, including any bends generated by orthogonal routing.
-  List<Offset> get routedPoints {
-    final loop = _loopRoute ?? (_points.length == 2 ? _portRoute : null);
-    if (loop != null) return loop;
-    if (routing == LinkRouting.direct) return linkPoints;
-    return [
-      _points.first,
-      for (var i = 1; i < _points.length; i++) ...[
-        if (_elbow(_points[i - 1], _points[i]) case final bend?) bend,
-        _points[i],
-      ],
-    ];
+  static Offset? _normal(Offset anchor, Rect bounds) {
+    final delta = anchor - bounds.center;
+    if (delta == Offset.zero) return null;
+    return delta.dx.abs() * bounds.height >= delta.dy.abs() * bounds.width
+        ? Offset(delta.dx.sign, 0)
+        : Offset(0, delta.dy.sign);
+  }
+
+  _LinkGeometry? _cached;
+  _LinkGeometry get _geometry => _cached ??= _buildGeometry();
+
+  _LinkGeometry _buildGeometry() {
+    final bounds = _portBounds;
+    final startNormal = bounds == null
+        ? null
+        : _normal(_points.first, bounds.$1);
+    final endNormal = bounds == null ? null : _normal(_points.last, bounds.$2);
+    final delta = _points.last - _points.first;
+    double towards(Offset? normal) =>
+        normal == null ? 0 : normal.dx * delta.dx + normal.dy * delta.dy;
+    // A backwards cubic needs an exterior turn to leave and approach each
+    // port from the correct side. Forward cubics use just the two anchors.
+    final detour =
+        routing == LinkRouting.smooth &&
+        (towards(startNormal) < 0 || towards(endNormal) > 0);
+    final routed =
+        _loopRoute ??
+        (_points.length == 2 &&
+                sourcePort != null &&
+                targetPort != null &&
+                (routing == LinkRouting.orthogonal || detour)
+            ? _routePorts(_points.first, _points.last)
+            : null);
+    final anchors = [_points.first];
+    final owners = <int>[];
+    if (routed != null) {
+      anchors.addAll(routed.skip(1));
+      owners.addAll(List.filled(routed.length - 1, 1));
+    } else {
+      for (var i = 1; i < _points.length; i++) {
+        if (_elbow(_points[i - 1], _points[i]) case final bend?) {
+          anchors.add(bend);
+          owners.add(i);
+        }
+        anchors.add(_points[i]);
+        owners.add(i);
+      }
+    }
+    return _LinkGeometry.build(
+      anchors,
+      owners,
+      linkStyle,
+      smooth: routing == LinkRouting.smooth,
+      departure: startNormal,
+      arrival: endNormal == null ? null : -endNormal,
+    );
+  }
+
+  /// A read-only polyline sampling the drawn centerline in diagram coordinates.
+  /// Use [linkPoints] when an operation should only affect editable anchors.
+  List<Offset> get routedPoints => _geometry.points;
+
+  /// Returns a copy of the exact document-space centerline.
+  Path createPath() => Path.from(_geometry.path);
+
+  /// Centerline with dash patterns and the two marker insets applied.
+  /// Use a round stroke cap and join when painting this path.
+  Path createStrokePath() => Path.from(_geometry.stroke);
+
+  /// Returns a filled marker path, oriented along the tangent at its endpoint.
+  Path createMarkerPath({bool source = false}) =>
+      Path.from(source ? _geometry.sourceMarker : _geometry.targetMarker);
+
+  /// Conservative document-space bounds of the stroke and both markers.
+  Rect get paintBounds => _geometry.bounds;
+
+  /// Whether this connector can paint inside [area] in diagram coordinates.
+  /// Includes the two markers and the stroke width.
+  bool intersectsRect(Rect area) => _geometry.intersects(area);
+
+  /// Position at a fraction of the path length, useful for placing labels.
+  /// Fractions outside 0–1 are clamped to the nearest endpoint.
+  Offset pointAt(double fraction) {
+    if (!fraction.isFinite) throw ArgumentError.value(fraction, 'fraction');
+    if (fraction <= 0) return routedPoints.first;
+    if (fraction >= 1) return routedPoints.last;
+    final metric = _geometry.metric;
+    return metric?.getTangentForOffset(metric.length * fraction)?.position ??
+        routedPoints.first;
   }
 
   LinkStyle _linkStyle;
@@ -234,6 +401,7 @@ class LinkData<L> with ChangeNotifier {
   }
 
   void updateLink() {
+    _cached = null;
     _revision++;
     notifyListeners();
   }
@@ -263,8 +431,6 @@ class LinkData<L> with ChangeNotifier {
     }
     _loopBounds = bounds;
     _portBounds = ports;
-    final route = _routePorts(start, end);
-    _portRoute = route == null ? null : List.unmodifiable(route);
     _points[0] = start;
     _points[_points.length - 1] = end;
     updateLink();
@@ -272,12 +438,36 @@ class LinkData<L> with ChangeNotifier {
 
   List<Offset> getLinkPoints() => List.unmodifiable(_points);
 
+  // Runtime identities let recognizers follow a waypoint across peer edits.
+  // Kept lazy so ordinary two-endpoint edges need no identity list.
+  late final List<Object> _jointIds = List.generate(
+    _points.length - 2,
+    (_) => Object(),
+  );
+
+  @internal
+  Object jointIdentityAt(int index) => _jointIds[index - 1];
+
+  @internal
+  int? indexOfJoint(Object token) {
+    final i = _jointIds.indexOf(token);
+    return i < 0 ? null : i + 1;
+  }
+
   /// Inserts at a one-based segment index. Automatic bends are not joints.
   void insertMiddlePoint(Offset position, int index) {
+    insertTrackedJoint(position, index);
+  }
+
+  @internal
+  Object insertTrackedJoint(Offset position, int index) {
     RangeError.checkValueInInterval(index, 1, _points.length - 1, 'index');
     _requireFinite(position);
+    final token = Object();
+    _jointIds.insert(index - 1, token);
     _points.insert(index, position);
     _jointsChanged();
+    return token;
   }
 
   void _checkJointIndex(int index) =>
@@ -297,6 +487,7 @@ class LinkData<L> with ChangeNotifier {
 
   void removeMiddlePoint(int index) {
     _checkJointIndex(index);
+    _jointIds.removeAt(index - 1);
     _points.removeAt(index);
     _jointsChanged();
   }
@@ -317,34 +508,16 @@ class LinkData<L> with ChangeNotifier {
     double canvasScale,
   ) {
     final local = (position - canvasPosition) / canvasScale;
-    final tolerance = linkStyle.lineWidth + 5;
-    bool hits(Offset a, Offset b) {
-      final delta = b - a;
-      final length2 = delta.distanceSquared;
-      if (length2 == 0) return (local - a).distance <= tolerance;
-      final fromStart = local - a;
-      final fraction =
-          ((fromStart.dx * delta.dx + fromStart.dy * delta.dy) / length2).clamp(
-            0,
-            1,
-          );
-      return (local - (a + delta * fraction.toDouble())).distance <= tolerance;
+    final geometry = _geometry;
+    if (linkStyle.arrowType != ArrowType.none &&
+        geometry.targetMarker.contains(local)) {
+      return _points.length - 1;
     }
-
-    final loop = _loopRoute ?? (_points.length == 2 ? _portRoute : null);
-    if (loop != null) {
-      for (var i = 1; i < loop.length; i++) {
-        if (hits(loop[i - 1], loop[i])) return 1;
-      }
-      return null;
+    if (linkStyle.backArrowType != ArrowType.none &&
+        geometry.sourceMarker.contains(local)) {
+      return 1;
     }
-    for (var i = 1; i < _points.length; i++) {
-      final a = _points[i - 1];
-      final b = _points[i];
-      final bend = _elbow(a, b);
-      if (hits(a, bend ?? b) || (bend != null && hits(bend, b))) return i;
-    }
-    return null;
+    return geometry.hit(local, linkStyle.lineWidth / 2 + 5 / canvasScale);
   }
 
   void showJoints() {

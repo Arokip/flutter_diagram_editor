@@ -18,12 +18,26 @@ class DiagramSerializer<C, L> {
   final JsonCodec<L>? linkDataCodec;
   final ConnectionValidator<C>? connectionValidator;
 
-  String serialize(DiagramData<C, L> diagram) {
+  String serialize(DiagramData<C, L> diagram, {bool subgraph = false}) {
+    final ids = subgraph
+        ? diagram.components.map((node) => node.id).toSet()
+        : null;
+    Map<String, dynamic> encodeNode(ComponentData<C> node) {
+      final json = node.toJson(encodeData: componentDataCodec?.encode);
+      if (ids != null) {
+        if (!ids.contains(node.parentId)) json['parent_id'] = null;
+        json['children_ids'] = node.childrenIds.where(ids.contains).toList();
+        json['connections'] = node.connections
+            .where((edge) => ids.contains(edge.otherComponentId))
+            .map((edge) => edge.toJson())
+            .toList();
+      }
+      return json;
+    }
+
     return jsonEncode({
       'schema_version': 2,
-      'components': diagram.components
-          .map((c) => c.toJson(encodeData: componentDataCodec?.encode))
-          .toList(),
+      'components': diagram.components.map(encodeNode).toList(),
       'links': diagram.links
           .map((l) => l.toJson(encodeData: linkDataCodec?.encode))
           .toList(),

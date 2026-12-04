@@ -5,6 +5,7 @@ import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:diagram_editor/src/util/link_attachment.dart';
 import 'package:diagram_editor/src/widget/diagram_canvas.dart';
+import 'package:diagram_editor/src/widget/diagram_port_handle.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -28,6 +29,9 @@ class DiagramEditor<C, L> extends StatefulWidget {
     this.editing,
     this.enableDefaultComponentDrag = true,
     this.cullOffscreen = false,
+    this.showPorts = false,
+    this.portBuilder,
+    this.portHitSize = 36,
     this.cullMargin = 256,
     this.linkEndpointAlignment,
     this.componentOverlayBuilder,
@@ -85,7 +89,11 @@ class DiagramEditor<C, L> extends StatefulWidget {
     this.enableDefaultJointControl = true,
     this.linksOnTop = true,
     this.onInit,
-  }) : assert(cullMargin >= 0, 'cullMargin must be nonnegative');
+  }) : assert(
+         portHitSize > 0 && portHitSize < double.infinity,
+         'portHitSize must be finite and positive',
+       ),
+       assert(cullMargin >= 0, 'cullMargin must be nonnegative');
 
   /// The controller that manages diagram state.
   final DiagramController<C, L> controller;
@@ -103,6 +111,19 @@ class DiagramEditor<C, L> extends StatefulWidget {
 
   /// Additional logical pixels of content to keep around the visible area.
   final double cullMargin;
+
+  /// Draws interactive handles at each named port. Defaults to false.
+  /// Supplying [portBuilder] also enables the port layer.
+  final bool showPorts;
+
+  /// Customizes a handle or returns null to hide it. Ports paint above links
+  /// and nodes, in node stacking order, below the canvas foreground.
+  final DiagramPortBuilder<C>? portBuilder;
+
+  /// Width and height of each port's touch area in logical viewport pixels.
+  /// A committed zoom preserves this size. The glyph is centered on the exact
+  /// connection anchor, including when its alignment lies outside the node.
+  final double portHitSize;
 
   /// Builds the visual representation of each component.
   final Widget Function(BuildContext context, ComponentData<C> data)
@@ -231,8 +252,20 @@ class DiagramEditor<C, L> extends StatefulWidget {
 }
 
 class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
-  int? _linkSegmentIndex;
-  (String, Offset)? _linkDown;
+  (LinkData<L>, Object)? _heldJoint;
+  (LinkData<L>, Offset)? _linkDown;
+
+  int? _heldIndex(String linkId) {
+    final held = _heldJoint;
+    if (held == null || !identical(widget.controller.links[linkId], held.$1)) {
+      return null;
+    }
+    return held.$1.indexOfJoint(held.$2);
+  }
+
+  bool _isCurrentLink(String id) =>
+      _linkDown != null &&
+      identical(_linkDown!.$1, widget.controller.links[id]);
   late GlobalKey _repaintKey;
   DiagramEditing<C, L>? _dragEditing;
   DiagramEditing<C, L>? _linkEditing;
@@ -259,6 +292,7 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
   void _endLinkEdit() {
     final editing = _linkEditing;
     _linkEditing = null;
+    _heldJoint = null;
     editing?.endTransaction();
   }
 
@@ -316,7 +350,7 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
       oldWidget.controller.detachCanvas(_repaintKey);
       _repaintKey = widget.controller.attachCanvas();
       _linkDown = null;
-      _linkSegmentIndex = null;
+      _heldJoint = null;
     }
     if (oldWidget.editing != widget.editing || !_defaultDrag) _endDrag();
     if (oldWidget.editing != widget.editing ||
@@ -407,19 +441,19 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
   }
 
   void _onLinkTapUp(String linkId, TapUpDetails details) {
-    if (widget.enableDefaultLinkControl) {
+    if (widget.enableDefaultLinkControl && _isCurrentLink(linkId)) {
       widget.controller.handleLinkTapUp(linkId, details);
     }
     widget.onLinkTapUp?.call(linkId, details);
   }
 
   void _onLinkScaleStart(String linkId, ScaleStartDetails details) {
-    if (widget.enableDefaultLinkControl) {
+    if (widget.enableDefaultLinkControl && _isCurrentLink(linkId)) {
       _startLinkEdit();
-      _linkSegmentIndex = widget.controller.handleLinkScaleStart(
+      _heldJoint = widget.controller.startLinkJointDrag(
         linkId,
-        details,
-        grabPosition: _linkDown?.$1 == linkId ? _linkDown?.$2 : null,
+        _linkDown!.$2,
+        details.localFocalPoint,
       );
     }
     widget.onLinkScaleStart?.call(linkId, details);
@@ -430,18 +464,19 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
       widget.controller.handleLinkScaleUpdate(
         linkId,
         details,
-        _linkSegmentIndex,
+        _heldIndex(linkId),
       );
     }
     widget.onLinkScaleUpdate?.call(linkId, details);
   }
 
   void _onLinkLongPressStart(String linkId, LongPressStartDetails details) {
-    if (widget.enableDefaultLinkControl) {
+    if (widget.enableDefaultLinkControl && _isCurrentLink(linkId)) {
       _startLinkEdit();
-      _linkSegmentIndex = widget.controller.handleLinkLongPressStart(
+      _heldJoint = widget.controller.startLinkJointDrag(
         linkId,
-        details,
+        details.localPosition,
+        details.localPosition,
       );
     }
     widget.onLinkLongPressStart?.call(linkId, details);
@@ -455,7 +490,7 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
       widget.controller.handleLinkLongPressMoveUpdate(
         linkId,
         details,
-        _linkSegmentIndex,
+        _heldIndex(linkId),
       );
     }
     widget.onLinkLongPressMoveUpdate?.call(linkId, details);
@@ -489,8 +524,14 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
           repaintKey: _repaintKey,
           cullOffscreen: widget.cullOffscreen,
           cullMargin: widget.cullMargin,
+          showPorts: widget.showPorts || widget.portBuilder != null,
+          portBuilder: widget.portBuilder,
+          portHitSize: widget.portHitSize,
           onLinkPointerDown: widget.enableDefaultLinkControl
-              ? (id, point) => _linkDown = (id, point)
+              ? (id, point) {
+                  final edge = widget.controller.links[id];
+                  _linkDown = edge == null ? null : (edge, point);
+                }
               : null,
           componentBuilder: widget.componentBuilder,
           componentOverlayBuilder: widget.componentOverlayBuilder,
@@ -612,7 +653,11 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
       onPointerUp: _pointerEnded,
       onPointerCancel: _pointerEnded,
       onPointerPanZoomEnd: _pointerEnded,
-      child: canvas,
+      child:
+          (widget.showPorts || widget.portBuilder != null) &&
+              Overlay.maybeOf(context) == null
+          ? Overlay.wrap(child: canvas)
+          : canvas,
     );
   }
 }

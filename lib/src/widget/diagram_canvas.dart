@@ -2,6 +2,7 @@ import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:diagram_editor/src/widget/component_widget.dart';
+import 'package:diagram_editor/src/widget/diagram_port_handle.dart';
 import 'package:diagram_editor/src/widget/link_widget.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
@@ -15,6 +16,9 @@ class DiagramCanvas<C, L> extends StatelessWidget {
     required this.repaintKey,
     required this.cullOffscreen,
     required this.cullMargin,
+    this.showPorts = false,
+    this.portBuilder,
+    this.portHitSize = 36,
     super.key,
     this.onLinkPointerDown,
     this.componentOverlayBuilder,
@@ -74,6 +78,9 @@ class DiagramCanvas<C, L> extends StatelessWidget {
   final GlobalKey repaintKey;
   final bool cullOffscreen;
   final double cullMargin;
+  final bool showPorts;
+  final DiagramPortBuilder<C>? portBuilder;
+  final double portHitSize;
   final void Function(String id, Offset point)? onLinkPointerDown;
 
   // Builders
@@ -195,6 +202,7 @@ class DiagramCanvas<C, L> extends StatelessWidget {
                       ? _CulledScene(
                           controller: controller,
                           margin: cullMargin,
+                          portHitSize: showPorts ? portHitSize : 0,
                           buildScene: _buildStack,
                         )
                       : _buildStack(
@@ -229,6 +237,14 @@ class DiagramCanvas<C, L> extends StatelessWidget {
         if (linksOnTop) ...components,
         ...links,
         if (!linksOnTop) ...components,
+        if (showPorts)
+          DiagramPortLayer<C, L>(
+            key: ObjectKey(controller),
+            controller: controller,
+            nodes: nodes,
+            builder: portBuilder,
+            hitSize: portHitSize,
+          ),
         if (foregroundBuilder != null) ...foregroundBuilder!(context),
       ],
     );
@@ -266,7 +282,7 @@ class DiagramCanvas<C, L> extends StatelessWidget {
   List<Widget> _buildLinks(Iterable<LinkData<L>> links) {
     return links.map((linkData) {
       return ListenableBuilder(
-        key: ValueKey(('link', linkData.id)),
+        key: ObjectKey(linkData),
         listenable: linkData,
         builder: (context, _) {
           return LinkWidget<C, L>(
@@ -321,11 +337,13 @@ class _CulledScene<C, L> extends StatefulWidget {
   const _CulledScene({
     required this.controller,
     required this.margin,
+    required this.portHitSize,
     required this.buildScene,
   });
 
   final DiagramController<C, L> controller;
   final double margin;
+  final double portHitSize;
   final Widget Function(
     BuildContext,
     Iterable<ComponentData<C>>,
@@ -374,23 +392,24 @@ class _CulledSceneState<C, L> extends State<_CulledScene<C, L>> {
     super.dispose();
   }
 
-  List<ComponentData<C>> _nodesIn(Rect bounds) => widget
-      .controller
-      .componentsSorted
-      .where((node) => bounds.overlaps(node.position & node.size))
-      .toList();
+  List<ComponentData<C>> _nodesIn(Rect bounds) {
+    final hitBounds = bounds.inflate(
+      widget.portHitSize / (2 * widget.controller.canvasScale),
+    );
+    return widget.controller.componentsSorted.where((node) {
+      if (bounds.overlaps(node.position & node.size)) return true;
+      return widget.portHitSize > 0 &&
+          node.ports.values.any(
+            (anchor) => hitBounds.contains(
+              node.position + node.getPointOnComponent(anchor),
+            ),
+          );
+    }).toList();
+  }
 
-  List<LinkData<L>> _linksIn(Rect bounds) =>
-      widget.controller.links.values.where((link) {
-        final points = link.routedPoints;
-        final hitBounds = bounds.inflate(link.linkStyle.lineWidth + 8);
-        for (var i = 1; i < points.length; i++) {
-          if (hitBounds.overlaps(Rect.fromPoints(points[i - 1], points[i]))) {
-            return true;
-          }
-        }
-        return false;
-      }).toList();
+  List<LinkData<L>> _linksIn(Rect bounds) => widget.controller.links.values
+      .where((link) => link.intersectsRect(bounds))
+      .toList();
 
   void _documentChanged() {
     if (_viewportSize == null) return;

@@ -1,10 +1,20 @@
 import 'dart:math' as math;
+import 'dart:ui' show PathMetric;
 
 import 'package:diagram_editor/src/util/vector_utils.dart';
 import 'package:flutter/widgets.dart';
 
 /// The shape of a link's arrowhead.
-enum ArrowType { none, arrow, pointedArrow, circle, centerCircle, semiCircle }
+enum ArrowType {
+  none,
+  arrow,
+  pointedArrow,
+  circle,
+  centerCircle,
+  semiCircle,
+  chevron,
+  diamond,
+}
 
 /// The style of a link's line.
 enum LineType { solid, dashed, dotted }
@@ -19,6 +29,12 @@ class LinkStyle {
     this.arrowSize = 5,
     this.backArrowSize = 5,
     this.lineWidth = 1,
+    this.cornerRadius = 0,
+    this.curvature = .4,
+    this.dashLength = 8,
+    this.dashGap = 6,
+    this.sourceGap = 0,
+    this.targetGap = 0,
     this.color = const Color(0xff000000),
   }) : assert(lineWidth > 0, 'lineWidth must be positive'),
        assert(arrowSize > 0, 'arrowSize must be positive');
@@ -33,6 +49,12 @@ class LinkStyle {
       arrowSize = (json['arrow_size'] as num).toDouble(),
       backArrowSize = (json['back_arrow_size'] as num).toDouble(),
       lineWidth = (json['line_width'] as num).toDouble(),
+      cornerRadius = (json['corner_radius'] as num?)?.toDouble() ?? 0,
+      curvature = (json['curvature'] as num?)?.toDouble() ?? .4,
+      dashLength = (json['dash_length'] as num?)?.toDouble() ?? 8,
+      dashGap = (json['dash_gap'] as num?)?.toDouble() ?? 6,
+      sourceGap = (json['source_gap'] as num?)?.toDouble() ?? 0,
+      targetGap = (json['target_gap'] as num?)?.toDouble() ?? 0,
       color = Color(_readColor(json['color'])) {
     validate();
   }
@@ -54,7 +76,13 @@ class LinkStyle {
 
   /// Requires renderable geometry for all arrowheads and strokes.
   void validate() {
-    for (final extent in [lineWidth, arrowSize, backArrowSize]) {
+    for (final extent in [
+      lineWidth,
+      arrowSize,
+      backArrowSize,
+      dashLength,
+      dashGap,
+    ]) {
       if (!extent.isFinite || extent <= 0) {
         throw ArgumentError.value(
           extent,
@@ -63,7 +91,69 @@ class LinkStyle {
         );
       }
     }
+    if (!cornerRadius.isFinite || cornerRadius < 0) {
+      throw ArgumentError.value(cornerRadius, 'cornerRadius');
+    }
+    if (!sourceGap.isFinite || sourceGap < 0) {
+      throw ArgumentError.value(sourceGap, 'sourceGap');
+    }
+    if (!targetGap.isFinite || targetGap < 0) {
+      throw ArgumentError.value(targetGap, 'targetGap');
+    }
+    if (!curvature.isFinite || curvature < 0 || curvature > 1) {
+      throw ArgumentError.value(curvature, 'curvature', 'Expected 0 to 1');
+    }
   }
+
+  /// Amount trimmed from each side of a polyline corner in diagram units.
+  /// Adjacent short segments limit the effective radius.
+  final double cornerRadius;
+
+  /// Cubic control-handle length as a fraction of segment length (0–1).
+  final double curvature;
+
+  /// Clearance along the curve from the source anchor to the visible tip.
+  final double sourceGap;
+
+  /// Clearance along the curve from the destination anchor to the visible tip.
+  final double targetGap;
+
+  /// Length of a dash in diagram units for a dashed stroke.
+  final double dashLength;
+
+  /// Gap between dashes in diagram units for a dashed stroke.
+  final double dashGap;
+
+  /// Returns a restyled copy, preserving every omitted setting.
+  LinkStyle copyWith({
+    LineType? lineType,
+    ArrowType? arrowType,
+    ArrowType? backArrowType,
+    double? arrowSize,
+    double? backArrowSize,
+    double? lineWidth,
+    Color? color,
+    double? cornerRadius,
+    double? curvature,
+    double? dashLength,
+    double? dashGap,
+    double? sourceGap,
+    double? targetGap,
+  }) => LinkStyle(
+    lineType: lineType ?? this.lineType,
+    arrowType: arrowType ?? this.arrowType,
+    backArrowType: backArrowType ?? this.backArrowType,
+    arrowSize: arrowSize ?? this.arrowSize,
+    backArrowSize: backArrowSize ?? this.backArrowSize,
+    lineWidth: lineWidth ?? this.lineWidth,
+    color: color ?? this.color,
+    cornerRadius: cornerRadius ?? this.cornerRadius,
+    curvature: curvature ?? this.curvature,
+    dashLength: dashLength ?? this.dashLength,
+    dashGap: dashGap ?? this.dashGap,
+    sourceGap: sourceGap ?? this.sourceGap,
+    targetGap: targetGap ?? this.targetGap,
+  );
 
   /// The line style. Defaults to [LineType.solid].
   final LineType lineType;
@@ -96,6 +186,12 @@ class LinkStyle {
           arrowSize == other.arrowSize &&
           backArrowSize == other.backArrowSize &&
           lineWidth == other.lineWidth &&
+          cornerRadius == other.cornerRadius &&
+          curvature == other.curvature &&
+          dashLength == other.dashLength &&
+          dashGap == other.dashGap &&
+          sourceGap == other.sourceGap &&
+          targetGap == other.targetGap &&
           color == other.color;
 
   @override
@@ -107,6 +203,12 @@ class LinkStyle {
     backArrowSize,
     lineWidth,
     color,
+    cornerRadius,
+    curvature,
+    dashLength,
+    dashGap,
+    sourceGap,
+    targetGap,
   );
 
   /// Returns the path for an arrowhead at the tip of a link segment.
@@ -119,6 +221,12 @@ class LinkStyle {
   ) {
     return switch (arrowType) {
       ArrowType.none => Path(),
+      ArrowType.chevron || ArrowType.diamond => _marker(
+        arrowType,
+        arrowSize * scale,
+        point1,
+        point2,
+      ),
       ArrowType.arrow => _getArrowPath(arrowSize, point1, point2, scale, 1),
       ArrowType.pointedArrow => _getArrowPath(
         arrowSize,
@@ -150,32 +258,71 @@ class LinkStyle {
     };
   }
 
-  /// Returns the path for a link line segment between two points.
-  Path getLinePath(Offset point1, Offset point2, double scale) {
-    return switch (lineType) {
-      LineType.solid => _getSolidLinePath(point1, point2),
-      LineType.dashed => _getDashedLinePath(point1, point2, scale, 16, 16),
-      LineType.dotted => _getDashedLinePath(
-        point1,
-        point2,
-        scale,
-        lineWidth,
-        lineWidth * 5,
-      ),
-    };
+  /// Draws a compact, filled marker using axes local to the curve's tangent.
+  Path _marker(ArrowType type, double size, Offset from, Offset tip) {
+    final direction = VectorUtils.normalizeVector(tip - from);
+    final cross = Offset(-direction.dy, direction.dx);
+    final rear = tip - direction * (2 * size);
+    final sides =
+        tip - direction * (type == ArrowType.diamond ? size : 2 * size);
+    return Path()..addPolygon([
+      tip,
+      sides + cross * (.8 * size),
+      if (type == ArrowType.diamond) rear else tip - direction * (1.3 * size),
+      sides - cross * (.8 * size),
+    ], true);
   }
 
-  /// Returns the shortening distance for an arrowhead type, so the line
-  /// doesn't overlap the arrowhead.
-  double getEndShortening(ArrowType arrowType) {
-    const eps = 0.05;
+  /// Returns the styled path for a single straight segment.
+  Path getLinePath(Offset point1, Offset point2, double scale) {
+    final path = Path()
+      ..moveTo(point1.dx, point1.dy)
+      ..lineTo(point2.dx, point2.dy);
+    if (lineType == LineType.solid) return path;
+    final metric = path.computeMetrics().firstOrNull;
+    return metric == null
+        ? Path()
+        : strokePath(metric, 0, metric.length, scale: scale);
+  }
+
+  /// Extracts the centerline between [start] and [end], advancing the dash
+  /// phase along the entire curve. Dotted strokes use round stroke caps.
+  Path strokePath(
+    PathMetric metric,
+    double start,
+    double end, {
+    double scale = 1,
+  }) {
+    if (end <= start) return Path();
+    if (lineType == LineType.solid) return metric.extractPath(start, end);
+    final dash =
+        (lineType == LineType.dotted ? lineWidth * .1 : dashLength) * scale;
+    final gap = (lineType == LineType.dotted ? lineWidth * 3 : dashGap) * scale;
+    final step = dash + gap;
+    if (!step.isFinite || step <= 0 || (end - start) / step > 8192) {
+      return metric.extractPath(start, end);
+    }
+    final result = Path();
+    final count = ((end - start) / step).ceil();
+    for (var i = 0; i < count; i++) {
+      final distance = start + i * step;
+      result.addPath(
+        metric.extractPath(distance, math.min(end, distance + dash)),
+        Offset.zero,
+      );
+    }
+    return result;
+  }
+
+  /// Centerline inset in diagram units needed by the chosen marker.
+  /// Pass the source marker's own [size] when trimming its end.
+  double getEndShortening(ArrowType arrowType, {double? size}) {
+    final extent = size ?? arrowSize;
     return switch (arrowType) {
-      ArrowType.none => 0,
-      ArrowType.arrow => arrowSize - eps,
-      ArrowType.pointedArrow => (arrowSize * 2) - eps,
-      ArrowType.circle => arrowSize - eps,
-      ArrowType.centerCircle => 0,
-      ArrowType.semiCircle => arrowSize - eps,
+      ArrowType.none || ArrowType.centerCircle => 0,
+      ArrowType.arrow || ArrowType.circle || ArrowType.semiCircle => extent,
+      ArrowType.pointedArrow || ArrowType.diamond => extent * 2,
+      ArrowType.chevron => extent * 1.3,
     };
   }
 
@@ -248,57 +395,6 @@ class LinkStyle {
     );
   }
 
-  Path _getSolidLinePath(Offset point1, Offset point2) {
-    return Path()
-      ..moveTo(point1.dx, point1.dy)
-      ..lineTo(point2.dx, point2.dy);
-  }
-
-  Path _getDashedLinePath(
-    Offset point1,
-    Offset point2,
-    double scale,
-    double dashLength,
-    double dashSpace,
-  ) {
-    final path = Path();
-    final normalized = VectorUtils.normalizeVector(
-      VectorUtils.getDirectionVector(point1, point2),
-    );
-    final lineDistance = (point2 - point1).distance;
-    var currentPoint = Offset(point1.dx, point1.dy);
-
-    final dash = dashLength * scale;
-    final space = dashSpace * scale;
-    final step = dash + space;
-    if (!step.isFinite || step <= 0 || !lineDistance.isFinite) return path;
-    // Subpixel patterns and extremely long offscreen segments must not
-    // monopolize the raster thread.
-    if (lineDistance / step > 32768) return _getSolidLinePath(point1, point2);
-    var currentDistance = 0.0;
-
-    while (currentDistance < lineDistance) {
-      path.moveTo(currentPoint.dx, currentPoint.dy);
-      currentPoint = currentPoint + normalized * dash;
-
-      if (currentDistance + dash > lineDistance) {
-        path.lineTo(point2.dx, point2.dy);
-      } else {
-        path.lineTo(currentPoint.dx, currentPoint.dy);
-      }
-      currentPoint = currentPoint + normalized * space;
-      currentDistance += dash + space;
-    }
-
-    path
-      ..moveTo(
-        point2.dx - normalized.dx * lineWidth * scale,
-        point2.dy - normalized.dy * lineWidth * scale,
-      )
-      ..lineTo(point2.dx, point2.dy);
-    return path;
-  }
-
   /// Serializes this [LinkStyle] to JSON.
   Map<String, dynamic> toJson() => {
     'line_type': lineType.name,
@@ -307,6 +403,12 @@ class LinkStyle {
     'arrow_size': arrowSize,
     'back_arrow_size': backArrowSize,
     'line_width': lineWidth,
+    'corner_radius': cornerRadius,
+    'curvature': curvature,
+    'dash_length': dashLength,
+    'dash_gap': dashGap,
+    'source_gap': sourceGap,
+    'target_gap': targetGap,
     'color': color.toARGB32().toRadixString(16),
   };
 }

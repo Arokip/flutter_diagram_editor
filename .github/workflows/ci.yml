@@ -1,7 +1,7 @@
 name: Package checks
 on:
   push:
-    branches: [master, release/2.0.0]
+    branches: [master, 'release/**']
   pull_request:
 permissions:
   contents: read
@@ -24,3 +24,15 @@ jobs:
       - run: flutter test
       - run: dart run tool/check_docs.dart
       - run: flutter pub publish --dry-run
+      - name: Check pub points on the scoring SDK
+        if: matrix.flutter == '3.50.1'
+        run: |
+          dart pub global activate pana 0.23.19
+          dart pub global run pana:pana --flutter-sdk "$FLUTTER_ROOT" --json --exit-code-threshold 0 . > "$RUNNER_TEMP/pub-points.json"
+          jq .scores "$RUNNER_TEMP/pub-points.json"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.flutter == '3.50.1'
+        with:
+          name: pub-points
+          path: ${{ runner.temp }}/pub-points.json
+          if-no-files-found: ignore

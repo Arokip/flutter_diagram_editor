@@ -1,5 +1,7 @@
 # 2.0.0
 
+- Added draggable outboard ports, curved connectors, rounded bends, style controls, and a shared geometry for arrows, labels and pointer hits.
+- Added self-contained subgraph export, corrected nested selection commands and bounded grid rendering at extreme zoom levels.
 - Added independent views of one diagram, a minimap, default node dragging, optional selection, keyboard editing, clipboard and undo/redo.
 - Added named ports, connection validation, stable link IDs, right-angle routing, alignment guides and a pluggable layout API.
 - Added versioned JSON, validated replacement and merge imports, and loading of saved 0.2.3 and 1.0 diagrams.

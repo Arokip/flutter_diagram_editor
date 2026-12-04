@@ -9,7 +9,8 @@ A typical application owns a controller for the lifetime of an open diagram. It 
 | The graph and its invariants | Use controller commands to add nodes and links and set parent relationships. Return a decision from `connectionValidator` for application-specific connection rules. |
 | Document persistence | Register a `JsonCodec` for each application payload. Listen to `documentChanges`, debounce writes to your store, and load through `deserialize`. |
 | Node appearance and controls | Return an ordinary Flutter widget from `componentBuilder`. Keep persistent values in the document or application state. For transient Flutter state, key child widgets by identity when necessary. |
-| Link geometry | Choose a named port, use `LinkAttachment` for the node shape, or set a custom endpoint aligner on the controller. Use manual bends or orthogonal routing for the path. |
+| Port visuals and input | Set `showPorts` or return an application widget from `portBuilder`. An independent hit area supports exterior anchors and touch input. See [ports](ports.md). |
+| Link geometry | Choose a named port, use `LinkAttachment` for the node shape, or set a custom endpoint aligner on the controller. Choose direct, orthogonal or smooth routing. Apply a corner radius to polylines, edit joints and style both arrowheads. See [connectors](connectors.md). |
 | Input | Supply only the callbacks you need. Disable the corresponding built-in canvas, link or joint behavior when replacing it. A custom component scale handler owns that drag. |
 | Selection, history and shortcuts | Attach `DiagramEditing` to an editor. The undo stack has a configurable limit. Wrap related commands in one transaction. Place `DiagramShortcuts` around the editing surface. |
 | Camera and navigation | Use one controller per independent camera. `DiagramController.viewOf` attaches a second camera to the same graph. `DiagramMinimap` shows an overview and recenters the main camera. |

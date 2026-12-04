@@ -2,6 +2,7 @@ import 'dart:collection';
 
 import 'package:diagram_editor/src/codec/json_codec.dart';
 import 'package:diagram_editor/src/model/connection.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/widgets.dart';
 import 'package:meta/meta.dart' show internal;
 import 'package:uuid/uuid.dart';
@@ -17,6 +18,8 @@ typedef ConnectionValidator<C> =
 
 /// A diagram node in document coordinates, with optional named anchors.
 class ComponentData<C> with ChangeNotifier {
+  /// Creates a node at [position]. Omit [id] to generate a UUID.
+  /// Port alignments may extend beyond the node.
   ComponentData({
     String? id,
     Offset position = Offset.zero,
@@ -29,22 +32,18 @@ class ComponentData<C> with ChangeNotifier {
        _position = position,
        _size = size,
        _data = data,
-       ports = Map.unmodifiable(ports) {
+       _ports = Map.unmodifiable(ports) {
     if (this.id.trim().isEmpty) throw ArgumentError.value(this.id, 'id');
     if (!position.isFinite) throw ArgumentError.value(position, 'position');
     if (!minSize.isFinite || minSize.width < 0 || minSize.height < 0) {
       throw ArgumentError.value(minSize, 'minSize');
     }
     _checkSize(size);
-    for (final entry in ports.entries) {
-      if (entry.key.trim().isEmpty ||
-          !entry.value.x.isFinite ||
-          !entry.value.y.isFinite) {
-        throw ArgumentError.value(entry, 'ports');
-      }
-    }
+    _checkPorts(ports);
   }
 
+  /// Reads one serialized node, using [decodeData] for an application payload.
+  /// Use the controller to import and validate a complete diagram.
   factory ComponentData.fromJson(
     Map<String, dynamic> json, {
     C Function(Map<String, dynamic> json)? decodeData,
@@ -81,6 +80,16 @@ class ComponentData<C> with ChangeNotifier {
     return result;
   }
 
+  static void _checkPorts(Map<String, Alignment> ports) {
+    for (final entry in ports.entries) {
+      if (entry.key.trim().isEmpty ||
+          !entry.value.x.isFinite ||
+          !entry.value.y.isFinite) {
+        throw ArgumentError.value(entry, 'ports');
+      }
+    }
+  }
+
   static (double, double) _pair(Object? value) {
     if (value is! List || value.length != 2) {
       throw const FormatException('Expected a coordinate pair');
@@ -88,14 +97,32 @@ class ComponentData<C> with ChangeNotifier {
     return ((value[0] as num).toDouble(), (value[1] as num).toDouble());
   }
 
+  /// Stable document identifier used by links and parent relationships.
   final String id;
+
+  /// Smallest allowed node dimensions in diagram units.
   final Size minSize;
+
+  /// Optional application-defined node kind, preserved during serialization.
   final String? type;
 
   /// Named anchors in Flutter alignment coordinates, relative to the node.
-  final Map<String, Alignment> ports;
+  Map<String, Alignment> get ports => _ports;
+  Map<String, Alignment> _ports;
+
+  /// Changes anchors after the owning document has checked references.
+  @internal
+  void replacePorts(Map<String, Alignment> value, ComponentIndex owner) {
+    if (!identical(owner, _index)) throw StateError('Component owner mismatch');
+    _checkPorts(value);
+    if (mapEquals(_ports, value)) return;
+    _ports = Map.unmodifiable(value);
+    notifyListeners();
+  }
 
   Offset _position;
+
+  /// Top-left corner in diagram coordinates.
   Offset get position => _position;
   set position(Offset value) {
     if (!value.isFinite) throw ArgumentError.value(value, 'position');
@@ -105,6 +132,8 @@ class ComponentData<C> with ChangeNotifier {
   }
 
   Size _size;
+
+  /// Node dimensions in diagram units.
   Size get size => _size;
   set size(Size value) {
     _checkSize(value);
@@ -122,6 +151,8 @@ class ComponentData<C> with ChangeNotifier {
   }
 
   int _zOrder = 0;
+
+  /// Stacking order within the diagram. Higher values paint above lower values.
   int get zOrder => _zOrder;
   set zOrder(int value) {
     if (_zOrder == value) return;
@@ -130,6 +161,8 @@ class ComponentData<C> with ChangeNotifier {
   }
 
   C? _data;
+
+  /// Application payload to display and persist using the component codec.
   C? get data => _data;
   set data(C? value) {
     _data = value;
@@ -138,8 +171,14 @@ class ComponentData<C> with ChangeNotifier {
 
   ComponentIndex _index = ComponentIndex();
   bool _attached = false;
+
+  /// Parent component identifier, or null for a top-level component.
   String? get parentId => _index.parentId;
+
+  /// Read-only identifiers of the immediate children.
   List<String> get childrenIds => UnmodifiableListView(_index.children);
+
+  /// Read-only index of incoming and outgoing links on this node.
   List<Connection> get connections => UnmodifiableListView(_index.connections);
 
   ComponentIndex get _detachedIndex {
@@ -169,11 +208,13 @@ class ComponentData<C> with ChangeNotifier {
   /// Signals a mutation made inside an application-owned payload.
   void updateComponent() => notifyListeners();
 
+  /// Translates this node by [offset] in diagram units.
   void move(Offset offset) => position += offset;
   // Maintains the method form used by existing editors.
   // ignore: use_setters_to_change_properties
   void setPosition(Offset position) => this.position = position;
 
+  /// Applies a size change in diagram units and clamps each axis to [minSize].
   void resizeDelta(Offset deltaSize) {
     if (!deltaSize.isFinite) throw ArgumentError.value(deltaSize, 'deltaSize');
     size = Size(
@@ -186,19 +227,28 @@ class ComponentData<C> with ChangeNotifier {
   // ignore: use_setters_to_change_properties
   void setSize(Size size) => this.size = size;
 
+  /// Resolves an alignment to an offset relative to the top-left of this node.
   Offset getPointOnComponent(Alignment alignment) => alignment.alongSize(size);
 
   /// Standalone index helpers. For attached nodes use the controller so both
   /// endpoints and parent/child indexes stay consistent.
   void addConnection(Connection connection) =>
       _detachedIndex.connections.add(connection);
+
+  /// Removes a link reference on a detached node.
   void removeConnection(String linkId) =>
       _detachedIndex.removeConnection(linkId);
   // Retains the 1.x standalone parent helper.
   // ignore: use_setters_to_change_properties
   void setParent(String parentId) => _detachedIndex.parentId = parentId;
+
+  /// Clears the parent reference on a detached node.
   void removeParent() => _detachedIndex.parentId = null;
+
+  /// Indexes a child on a detached node.
   void addChild(String childId) => _detachedIndex.children.add(childId);
+
+  /// Removes a child reference on a detached node.
   void removeChild(String childId) => _detachedIndex.children.remove(childId);
 
   @internal
@@ -210,6 +260,7 @@ class ComponentData<C> with ChangeNotifier {
   @override
   String toString() => 'ComponentData($id), position: $position';
 
+  /// Encodes this node, its port alignments and its relationships.
   Map<String, dynamic> toJson({
     Map<String, dynamic> Function(C value)? encodeData,
   }) => {

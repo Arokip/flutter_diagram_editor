@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 /// Return their new top-left positions in diagram coordinates.
 // ignore: one_member_abstracts
 abstract interface class DiagramLayout {
+  /// Returns top-left diagram positions, keyed by top-level component ID.
+  /// Omitted groups retain their positions.
   Map<String, Offset> arrange(
     Map<String, Size> sizes,
     Map<String, Set<String>> targets,
@@ -16,13 +18,20 @@ abstract interface class DiagramLayout {
 /// Simple left-to-right layout for flow diagrams. Edges between the same
 /// groups count once. Cycles are broken in document order.
 class LayeredDiagramLayout implements DiagramLayout {
+  /// Lays out top-level groups from left to right with configurable gaps.
   const LayeredDiagramLayout({
     this.columnGap = 72,
     this.rowGap = 32,
     this.origin = Offset.zero,
   });
+
+  /// Horizontal separation between adjacent columns in diagram units.
   final double columnGap;
+
+  /// Vertical separation between groups within a column in diagram units.
   final double rowGap;
+
+  /// Top-left diagram position for the first group in the first column.
   final Offset origin;
 
   @override
@@ -30,10 +39,26 @@ class LayeredDiagramLayout implements DiagramLayout {
     Map<String, Size> sizes,
     Map<String, Set<String>> targets,
   ) {
+    if (!origin.isFinite || !columnGap.isFinite || !rowGap.isFinite) {
+      throw ArgumentError('Layout origin and spacing must be finite.');
+    }
+    for (final entry in sizes.entries) {
+      final size = entry.value;
+      if (!size.isFinite || size.width < 0 || size.height < 0) {
+        throw ArgumentError.value(size, entry.key, 'Invalid group size');
+      }
+    }
     final indegree = {for (final id in sizes.keys) id: 0};
-    for (final children in targets.values) {
-      for (final child in children) {
-        indegree[child] = indegree[child]! + 1;
+    for (final entry in targets.entries) {
+      if (!sizes.containsKey(entry.key)) {
+        throw ArgumentError.value(entry.key, 'targets', 'Unknown source');
+      }
+      for (final child in entry.value) {
+        final count = indegree[child];
+        if (count == null) {
+          throw ArgumentError.value(child, 'targets', 'Unknown destination');
+        }
+        indegree[child] = count + 1;
       }
     }
     final remaining = sizes.keys.toSet();
@@ -73,18 +98,26 @@ class LayeredDiagramLayout implements DiagramLayout {
 
 /// Applies a layout once. Descendants keep their relative positions.
 extension DiagramLayoutActions<C, L> on DiagramController<C, L> {
+  /// Computes and applies new group positions while retaining child offsets
+  /// and the current camera.
   void applyLayout(DiagramLayout layout) {
     final owners = <String, String>{};
     final sizes = <String, Size>{};
     final bounds = <String, Rect>{};
     for (final node in componentsSorted) {
-      var root = node;
-      while (root.parentId != null) {
-        root = getComponent(root.parentId!);
+      var cursor = node;
+      final ancestors = <String>[];
+      while (cursor.parentId != null && !owners.containsKey(cursor.id)) {
+        ancestors.add(cursor.id);
+        cursor = getComponent(cursor.parentId!);
       }
-      owners[node.id] = root.id;
+      final root = owners[cursor.id] ?? cursor.id;
+      owners[cursor.id] = root;
+      for (final id in ancestors) {
+        owners[id] = root;
+      }
       final rect = node.position & node.size;
-      bounds[root.id] = bounds[root.id]?.expandToInclude(rect) ?? rect;
+      bounds[root] = bounds[root]?.expandToInclude(rect) ?? rect;
     }
     for (final entry in bounds.entries) {
       sizes[entry.key] = entry.value.size;

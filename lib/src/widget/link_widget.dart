@@ -99,10 +99,6 @@ class LinkWidget<C, L> extends StatelessWidget {
     final scale = controller.canvasScale;
     final pos = controller.canvasPosition;
 
-    final scaledPoints = linkData.routedPoints
-        .map((point) => point * scale + pos)
-        .toList();
-
     return Listener(
       onPointerDown: onLinkPointerDown == null
           ? null
@@ -144,9 +140,9 @@ class LinkWidget<C, L> extends StatelessWidget {
             : null,
         child: CustomPaint(
           painter: LinkPainter(
-            linkPoints: scaledPoints,
+            link: linkData,
+            position: pos,
             scale: scale,
-            linkStyle: linkData.linkStyle,
             segmentHitTest: _hasLinkHandlers
                 ? (point) =>
                       linkData.determineLinkSegmentIndex(point, pos, scale) !=
@@ -176,43 +172,44 @@ class LinkWidget<C, L> extends StatelessWidget {
       final jointIndex = entry.key + 1; // joints indexed from 1
       final jointPoint = entry.value;
 
+      final token = linkData.jointIdentityAt(jointIndex);
+      int? currentIndex() => identical(controller.links[linkData.id], linkData)
+          ? linkData.indexOfJoint(token)
+          : null;
+      VoidCallback? invoke(void Function(int, String)? callback) =>
+          callback == null
+          ? null
+          : () {
+              final i = currentIndex();
+              if (i != null) callback(i, linkData.id);
+            };
+      void Function(T)? invokeWith<T>(
+        void Function(int, String, T)? callback,
+      ) => callback == null
+          ? null
+          : (details) {
+              final i = currentIndex();
+              if (i != null) callback(i, linkData.id, details);
+            };
       return Visibility(
+        key: ObjectKey(token),
         visible: linkData.areJointsVisible,
         child: GestureDetector(
-          onTap: onLinkJointTap != null
-              ? () => onLinkJointTap!(jointIndex, linkData.id)
-              : null,
-          onLongPress: onLinkJointLongPress != null
-              ? () => onLinkJointLongPress!(jointIndex, linkData.id)
-              : null,
-          onLongPressStart: onLinkJointLongPressStart != null
-              ? (d) => onLinkJointLongPressStart!(jointIndex, linkData.id, d)
-              : null,
-          onLongPressMoveUpdate: onLinkJointLongPressMoveUpdate != null
-              ? (d) =>
-                    onLinkJointLongPressMoveUpdate!(jointIndex, linkData.id, d)
-              : null,
-          onLongPressEnd: onLinkJointLongPressEnd != null
-              ? (d) => onLinkJointLongPressEnd!(jointIndex, linkData.id, d)
-              : null,
-          onLongPressUp: onLinkJointLongPressUp != null
-              ? () => onLinkJointLongPressUp!(jointIndex, linkData.id)
-              : null,
-          onScaleStart: onLinkJointScaleStart != null
-              ? (d) => onLinkJointScaleStart!(jointIndex, linkData.id, d)
-              : null,
-          onScaleUpdate: onLinkJointScaleUpdate != null
-              ? (d) => onLinkJointScaleUpdate!(jointIndex, linkData.id, d)
-              : null,
-          onScaleEnd: onLinkJointScaleEnd != null
-              ? (d) => onLinkJointScaleEnd!(jointIndex, linkData.id, d)
-              : null,
+          onTap: invoke(onLinkJointTap),
+          onLongPress: invoke(onLinkJointLongPress),
+          onLongPressStart: invokeWith(onLinkJointLongPressStart),
+          onLongPressMoveUpdate: invokeWith(onLinkJointLongPressMoveUpdate),
+          onLongPressEnd: invokeWith(onLinkJointLongPressEnd),
+          onLongPressUp: invoke(onLinkJointLongPressUp),
+          onScaleStart: invokeWith(onLinkJointScaleStart),
+          onScaleUpdate: invokeWith(onLinkJointScaleUpdate),
+          onScaleEnd: invokeWith(onLinkJointScaleEnd),
           child: CustomPaint(
             painter: LinkJointPainter(
               location: controller.toCanvasCoordinates(jointPoint),
-              radius: 8,
+              radius: 5,
               scale: scale,
-              color: linkData.linkStyle.color.withValues(alpha: 0.5),
+              color: linkData.linkStyle.color,
             ),
           ),
         ),

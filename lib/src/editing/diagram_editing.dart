@@ -12,6 +12,8 @@ import 'package:uuid/uuid.dart';
 /// A history limit of zero enables selection without creating any snapshots.
 /// Dispose this object before its controller.
 class DiagramEditing<C, L> extends ChangeNotifier {
+  /// Starts observing the document as it exists now. With nonzero history,
+  /// its current state becomes the first undo baseline.
   DiagramEditing(this.controller, {this.historyLimit = 50}) {
     if (historyLimit < 0) {
       throw ArgumentError.value(historyLimit, 'historyLimit');
@@ -20,7 +22,10 @@ class DiagramEditing<C, L> extends ChangeNotifier {
     controller.documentChanges.addListener(_changed);
   }
 
+  /// The view used to interpret pointer deltas for this selection.
   final DiagramController<C, L> controller;
+
+  /// Maximum number of undo steps held in memory. Zero disables snapshots.
   final int historyLimit;
   final Set<String> _selection = {};
   final List<String> _past = [];
@@ -31,11 +36,21 @@ class DiagramEditing<C, L> extends ChangeNotifier {
   bool _dirty = false;
   bool _restoring = false;
 
+  /// Live read-only set of selected component IDs. Listen to this session to
+  /// refresh selection controls.
   Set<String> get selectedIds => UnmodifiableSetView(_selection);
+
+  /// Whether undo is available outside an open transaction.
   bool get canUndo => _past.isNotEmpty && _depth == 0;
+
+  /// Whether a previously undone command can be replayed.
   bool get canRedo => _future.isNotEmpty && _depth == 0;
+
+  /// Whether this session holds a copied subgraph.
   bool get canPaste => _clipboard != null;
 
+  /// Selects one component. With [additive], toggles its membership while
+  /// preserving the other selected components.
   void select(String id, {bool additive = false}) {
     if (!controller.componentExists(id)) throw ArgumentError.value(id, 'id');
     if (additive) {
@@ -49,8 +64,10 @@ class DiagramEditing<C, L> extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Selects every component in the shared document, including descendants.
   void selectAll() => _replaceSelection(controller.components.keys);
 
+  /// Clears the selection while retaining history and the local clipboard.
   void clearSelection() => _replaceSelection(const []);
 
   /// Selects nodes intersecting [bounds], in diagram coordinates.
@@ -71,8 +88,11 @@ class DiagramEditing<C, L> extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Starts grouping changes, for example on pointer down. Pair each call
+  /// with [endTransaction], including on pointer cancellation.
   void beginTransaction() => _depth++;
 
+  /// Records the resulting document after the outermost transaction ends.
   void endTransaction() {
     if (_depth == 0) throw StateError('No editing transaction is open.');
     _depth--;
@@ -109,10 +129,12 @@ class DiagramEditing<C, L> extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Restores the preceding document snapshot and preserves the viewport.
   void undo() {
     if (canUndo) _restore(_past, _future);
   }
 
+  /// Restores the next snapshot. A new document edit clears the redo branch.
   void redo() {
     if (canRedo) _restore(_future, _past);
   }
@@ -134,7 +156,9 @@ class DiagramEditing<C, L> extends ChangeNotifier {
     notifyListeners();
   }
 
-  Iterable<String> get _roots => _selection.where((id) {
+  Iterable<String> get _present => _selection.where(controller.componentExists);
+
+  Iterable<String> get _roots => _present.where((id) {
     var parent = controller.getComponent(id).parentId;
     while (parent != null) {
       if (_selection.contains(parent)) return false;
@@ -143,10 +167,13 @@ class DiagramEditing<C, L> extends ChangeNotifier {
     return true;
   });
 
+  /// Translates selected subtrees by [viewportDelta] logical screen pixels.
+  /// Shared descendants and internal manual joints move once.
   void moveSelection(Offset viewportDelta) => transaction(() {
-    controller.moveComponentsWithChildren(selectedIds, viewportDelta);
+    controller.moveComponentsWithChildren(_present, viewportDelta);
   });
 
+  /// Removes selected subtrees and incident links in one undo step.
   void deleteSelection() => transaction(() {
     for (final id in _roots.toList()) {
       controller.removeComponentWithChildren(id);
@@ -156,32 +183,9 @@ class DiagramEditing<C, L> extends ChangeNotifier {
   /// Copies selected nodes, descendants and internal links into a local
   /// clipboard. The returned document can also be stored by the host.
   String? copySelection() {
-    if (_selection.isEmpty) return null;
-    final ids = <String>{};
-    final pending = _selection.toList();
-    while (pending.isNotEmpty) {
-      final id = pending.removeLast();
-      if (ids.add(id)) pending.addAll(controller.getComponent(id).childrenIds);
-    }
-    final doc = _parse(controller.serialize());
-    final nodes = _records(doc, 'components')
-      ..removeWhere((n) => !ids.contains(n['id']));
-    final links = _records(doc, 'links')
-      ..removeWhere(
-        (l) =>
-            !ids.contains(l['source_component_id']) ||
-            !ids.contains(l['target_component_id']),
-      );
-    for (final node in nodes) {
-      if (!ids.contains(node['parent_id'])) node['parent_id'] = null;
-      // The importer derives these indexes from parent and endpoint IDs.
-      node
-        ..remove('children_ids')
-        ..remove('connections');
-    }
-    doc['components'] = nodes;
-    doc['links'] = links;
-    _clipboard = convert.jsonEncode(doc);
+    final ids = _present.toList();
+    if (ids.isEmpty) return null;
+    _clipboard = controller.serializeSubgraph(ids);
     notifyListeners();
     return _clipboard;
   }

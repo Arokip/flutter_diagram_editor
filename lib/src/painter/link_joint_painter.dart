@@ -23,11 +23,15 @@ class LinkJointPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
+    final extent = (radius * scale).clamp(3.0, 7.0);
+    final fill = Paint()..color = const Color(0xffffffff);
+    final outline = Paint()
       ..color = color
-      ..style = PaintingStyle.fill;
-
-    canvas.drawCircle(location, scale * radius, paint);
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    canvas
+      ..drawCircle(location, extent, fill)
+      ..drawCircle(location, extent, outline);
   }
 
   @override
@@ -40,8 +44,7 @@ class LinkJointPainter extends CustomPainter {
 
   @override
   bool hitTest(Offset position) {
-    final path = Path()
-      ..addOval(Rect.fromCircle(center: location, radius: scale * radius));
-    return path.contains(position);
+    final target = (scale * radius + 3).clamp(10.0, 14.0);
+    return (position - location).distanceSquared <= target * target;
   }
 }

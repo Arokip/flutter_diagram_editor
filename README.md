@@ -4,7 +4,7 @@ Build interactive diagram editors with Flutter widgets as nodes. Connect nodes o
 
 [Try the gallery](https://arokip.github.io/fdl_demo_app/) · [Gallery source](https://github.com/Arokip/fdl_demo_app) · [API reference](https://pub.dev/documentation/diagram_editor/latest/) · [Migration guide](MIGRATION.md) · [Extending the editor](doc/design.md)
 
-<img src="https://raw.githubusercontent.com/Arokip/flutter_diagram_editor/v2.0.0/doc/images/workflow.png" alt="Workflow example on an iPhone with editable nodes, port connections and minimap" width="270">
+<img src="https://raw.githubusercontent.com/Arokip/flutter_diagram_editor/master/doc/images/workflow.png" alt="Publication workflow with six stages, external ports and editable curved connections" width="900">
 
 ## Start with two nodes
 
@@ -90,7 +90,7 @@ diagram
   );
 ```
 
-Wrap a port widget in `DiagramPortHandle` with its controller, component ID and port name to enable drag-to-connect. Use `canStart` and `canAccept` to distinguish inputs from outputs. Use `canConnect` to highlight valid targets. Orthogonal routing creates right-angle segments between editable anchors. An application can supply its own bend points for obstacle-aware routing.
+Set `showPorts: true` for standard handles or provide `portBuilder` for your own controls. Anchors may extend beyond the node bounds, for example `Alignment(1.12, 0)`. The port layer handles painting and pointer input outside the node, including when an edge is stacked above it. Within the builder, `DiagramPortHandle` inherits the node, port and controller. Use `canStart` and `canAccept` to distinguish inputs from outputs. Use `canConnect` to highlight valid targets. Orthogonal routing creates right-angle segments between editable anchors. Set `LinkStyle.cornerRadius` to round corners. Choose `LinkRouting.smooth` for a cubic connector through editable joints. Set `arrowType` and `backArrowType` independently. Position labels along the displayed path with `link.pointAt(0.5)`. An application can supply bend points for obstacle-aware routing. See the [port guide](doc/ports.md) and [connector guide](doc/connectors.md).
 
 ### Save, restore and observe changes
 
@@ -118,8 +118,23 @@ Positions, sizes, port geometry and saved bend points use diagram coordinates. C
 
 When culling is enabled, offscreen nodes can leave the widget tree. Keep form values in document data or an application-owned model if they should survive unmounting. Use the gallery benchmark on the target device to compare your node widgets and graph density. Benchmark release or profile builds.
 
+## Examples to explore
+
+| Example | Try this |
+| --- | --- |
+| [Workflow](https://arokip.github.io/fdl_demo_app/#/workflow) | Edit the prepared publication workflow, drag a port to connect two stages and change the connector style. |
+| [Audio patch bay](https://arokip.github.io/fdl_demo_app/#/patch-bay) | Follow the audio channels and change the mix. |
+| [Data lineage](https://arokip.github.io/fdl_demo_app/#/lineage) | Select a dataset and inspect its upstream dependencies. |
+| [State machine](https://arokip.github.io/fdl_demo_app/#/state-machine) | Advance the current state and follow the active transition. |
+| [Document exchange](https://arokip.github.io/fdl_demo_app/#/documents) | Import a legacy file, inspect the resulting graph and save it again. |
+| [Frame benchmark](https://arokip.github.io/fdl_demo_app/#/benchmark) | Pan, zoom and move a node with 1,000 nodes and 975 links. |
+
+For coordinate conventions, command grouping and autosave, see the [integration guide](doc/integration.md).
+
 ## Develop and publish
 
 The package requires Flutter 3.41.9 or later and Dart 3.11 or later. Run `flutter pub get`, `flutter analyze`, `flutter test`, and `flutter pub publish --dry-run` from the package root. The [gallery repository](https://github.com/Arokip/fdl_demo_app) contains the platform projects for testing on a phone, desktop or browser. Maintainers can publish the verified package with `flutter pub publish`.
+
+CI also compiles the documentation snippets with `dart run tool/check_docs.dart` and runs the [pub.dev package analyzer](https://pub.dev/packages/pana). To reproduce the score with the same analyzer, run `dart pub global activate pana 0.23.19` followed by `dart pub global run pana:pana --exit-code-threshold 0 .` using the Flutter SDK from the latest CI job. The public score updates after publication.
 
 Licensed under the [MIT license](LICENSE).

@@ -442,8 +442,10 @@ void main() {
     c
       ..insertLinkJoint(link, const Offset(110, 330), 1)
       ..fitToDiagram(const Size(400, 400), padding: 60);
-    expect(c.canvasScale, 1);
-    expect(c.diagramToViewport(const Offset(190, 190)), const Offset(200, 200));
+    // The half-width of the painted stroke extends beyond the lowest bend.
+    expect(c.canvasScale, closeTo(280 / 280.5, 1e-10));
+    final center = c.diagramToViewport(const Offset(190, 190.25));
+    expect((center - const Offset(200, 200)).distance, lessThan(1e-8));
   });
 
   testWidgets('segment and joint drags update the chosen anchor', (

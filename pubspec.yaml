@@ -4,6 +4,9 @@ version: 2.0.0
 homepage: https://arokip.github.io/fdl_demo_app
 repository: https://github.com/Arokip/flutter_diagram_editor
 issue_tracker: https://github.com/Arokip/flutter_diagram_editor/issues
+screenshots:
+  - description: A workflow with editable Flutter widgets, connected ports and a minimap.
+    path: doc/images/workflow.png
 topics:
   - diagram
   - editor

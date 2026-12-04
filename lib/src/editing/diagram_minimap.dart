@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:diagram_editor/src/controller/diagram_controller.dart';
+import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:flutter/widgets.dart';
 
 /// A lightweight overview of the document. Tap or drag to center the editor.
@@ -14,6 +15,7 @@ class DiagramMinimap<C, L> extends StatelessWidget {
     this.backgroundColor = const Color(0xfff0f4f6),
     this.viewportColor = const Color(0xff08766e),
     this.interactive = true,
+    this.nodePainter,
     super.key,
   });
 
@@ -25,6 +27,10 @@ class DiagramMinimap<C, L> extends StatelessWidget {
   final Color viewportColor;
   final bool interactive;
 
+  /// Draws a node in minimap-local bounds, in document stacking order.
+  /// The default paints a filled rectangle in [nodeColor].
+  final void Function(Canvas, Rect, ComponentData<C>)? nodePainter;
+
   @override
   Widget build(BuildContext context) => SizedBox.fromSize(
     size: size,
@@ -34,9 +40,8 @@ class DiagramMinimap<C, L> extends StatelessWidget {
         child: ListenableBuilder(
           listenable: controller.documentChanges,
           builder: (context, _) {
-            final rects = controller.components.values
-                .map((n) => n.position & n.size)
-                .toList();
+            final nodes = controller.componentsSorted;
+            final rects = nodes.map((n) => n.position & n.size).toList();
             final paths = controller.links.values
                 .map((l) => l.routedPoints)
                 .toList();
@@ -91,6 +96,8 @@ class DiagramMinimap<C, L> extends StatelessWidget {
                               paths,
                               project,
                               nodeColor,
+                              nodes,
+                              nodePainter,
                             ),
                           ),
                         ),
@@ -115,8 +122,17 @@ class DiagramMinimap<C, L> extends StatelessWidget {
   );
 }
 
-class _Overview extends CustomPainter {
-  _Overview(this.rects, this.paths, this.project, this.color);
+class _Overview<C> extends CustomPainter {
+  _Overview(
+    this.rects,
+    this.paths,
+    this.project,
+    this.color,
+    this.nodes,
+    this.nodePainter,
+  );
+  final List<ComponentData<C>> nodes;
+  final void Function(Canvas, Rect, ComponentData<C>)? nodePainter;
   final List<Rect> rects;
   final List<List<Offset>> paths;
   final Offset Function(Offset) project;
@@ -130,16 +146,25 @@ class _Overview extends CustomPainter {
       }
     }
     paint.color = color;
-    for (final rect in rects) {
-      canvas.drawRect(
-        Rect.fromPoints(project(rect.topLeft), project(rect.bottomRight)),
-        paint,
+    for (var i = 0; i < rects.length; i++) {
+      final rect = rects[i];
+      final bounds = Rect.fromPoints(
+        project(rect.topLeft),
+        project(rect.bottomRight),
       );
+      final custom = nodePainter;
+      if (custom == null) {
+        canvas.drawRect(bounds, paint);
+      } else {
+        canvas.save();
+        custom(canvas, bounds, nodes[i]);
+        canvas.restore();
+      }
     }
   }
 
   @override
-  bool shouldRepaint(_Overview oldDelegate) => true;
+  bool shouldRepaint(_Overview<C> oldDelegate) => true;
 }
 
 class _Camera<C, L> extends CustomPainter {

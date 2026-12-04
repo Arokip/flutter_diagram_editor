@@ -4,6 +4,8 @@ Build interactive diagram editors with Flutter widgets as nodes. Connect nodes o
 
 [Try the gallery](https://arokip.github.io/fdl_demo_app/) · [Gallery source](https://github.com/Arokip/fdl_demo_app) · [API reference](https://pub.dev/documentation/diagram_editor/latest/) · [Migration guide](MIGRATION.md) · [Extending the editor](doc/design.md)
 
+<img src="https://raw.githubusercontent.com/Arokip/flutter_diagram_editor/v2.0.0/doc/images/workflow.png" alt="Workflow example on an iPhone with editable nodes, port connections and minimap" width="270">
+
 ## Start with two nodes
 
 Add `diagram_editor` with `flutter pub add diagram_editor`. Place the editor inside a bounded widget such as a Scaffold body, Expanded or SizedBox. Create the controller in State so the diagram survives parent rebuilds.

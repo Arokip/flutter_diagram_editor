@@ -53,6 +53,7 @@ void main() {
   ) async {
     final c = DiagramController<void, void>()
       ..addComponent(ComponentData(id: 'one', size: const Size(100, 100)));
+    final drawn = <String>[];
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
@@ -60,10 +61,12 @@ void main() {
           child: DiagramMinimap(
             controller: c,
             viewportSize: const Size(400, 200),
+            nodePainter: (canvas, bounds, node) => drawn.add(node.id),
           ),
         ),
       ),
     );
+    expect(drawn, contains('one'));
     await tester.tap(find.byType(DiagramMinimap<void, void>));
     expect(c.diagramToViewport(const Offset(50, 50)), const Offset(200, 100));
     await tester.pumpWidget(const SizedBox());

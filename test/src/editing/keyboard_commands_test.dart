@@ -8,47 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   testWidgets(
     'a touch on the canvas returns editing focus from a text field',
-    (tester) async {
-      final graph = DiagramController<void, void>()
-        ..addComponent(ComponentData(id: 'one'));
-      final editing = DiagramEditing(graph)..select('one');
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: DiagramShortcuts(
-              editing: editing,
-              child: const Column(
-                children: [
-                  TextField(),
-                  Expanded(
-                    child: ColoredBox(
-                      key: ValueKey('canvas'),
-                      color: Colors.white,
-                      child: SizedBox.expand(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.enterText(find.byType(TextField), 'Title');
-      await tester.tap(find.byType(TextField));
-      await tester.pump();
-      expect(
-        FocusManager.instance.primaryFocus?.context
-            ?.findAncestorWidgetOfExactType<EditableText>(),
-        isNotNull,
-      );
-      await tester.tap(find.byKey(const ValueKey('canvas')));
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
-      expect(graph.components, isEmpty);
-      await tester.pumpWidget(const SizedBox());
-      editing.dispose();
-      graph.dispose();
-    },
+    _checkTouchFocus,
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
   for (final primary in [
@@ -121,4 +81,46 @@ void main() {
     edit.dispose();
     graph.dispose();
   });
+}
+
+Future<void> _checkTouchFocus(WidgetTester tester) async {
+  final graph = DiagramController<void, void>()
+    ..addComponent(ComponentData(id: 'one'));
+  final editing = DiagramEditing(graph)..select('one');
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: DiagramShortcuts(
+          editing: editing,
+          child: const Column(
+            children: [
+              TextField(),
+              Expanded(
+                child: ColoredBox(
+                  key: ValueKey('canvas'),
+                  color: Colors.white,
+                  child: SizedBox.expand(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.enterText(find.byType(TextField), 'Title');
+  await tester.tap(find.byType(TextField));
+  await tester.pump();
+  expect(
+    FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<EditableText>(),
+    isNotNull,
+  );
+  await tester.tap(find.byKey(const ValueKey('canvas')));
+  await tester.pump();
+  await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+  expect(graph.components, isEmpty);
+  await tester.pumpWidget(const SizedBox());
+  editing.dispose();
+  graph.dispose();
 }

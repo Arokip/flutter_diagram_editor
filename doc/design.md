@@ -16,6 +16,10 @@ A typical application owns a controller for the lifetime of an open diagram. It 
 | Camera and navigation | Use one controller per independent camera. `DiagramController.viewOf` attaches a second camera to the same graph. `DiagramMinimap` shows an overview and recenters the main camera. |
 | Automatic placement | Implement `DiagramLayout.arrange` to return top-level group positions in diagram coordinates. The controller applies positions and preserves offsets within each group. |
 
+### Touch gestures
+
+With default navigation enabled, place two fingers on the editor before dragging to pan or pinch the camera. The gesture can start on cards, links or ports. One finger can still edit an item or operate a button inside a card. Applications that provide their own multi-touch tool can disable this camera behavior with `enableDefaultPanZoom: false`.
+
 ### Rendering behavior
 
 The canvas keeps stable widget identity for nodes and links. The default pan/pinch gestures preview a transform of the rendered scene and commit the camera at the end of the gesture. Offscreen culling is opt-in. It trades widget lifetime for a smaller set of mounted widgets and can be helpful when most of a large graph is outside the viewport. The gallery includes a workload for comparing both settings with the same graph.

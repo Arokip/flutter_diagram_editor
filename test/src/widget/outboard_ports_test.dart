@@ -1,5 +1,6 @@
 import 'package:diagram_editor/diagram_editor.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -198,6 +199,216 @@ void main() {
     await tester.pump();
     expect(tester.getCenter(find.byKey(key)), const Offset(135, 119));
   });
+
+  testWidgets('custom and built-in glyphs keep their scale through a pinch', (
+    tester,
+  ) async {
+    final c = graph()
+      ..connect(
+        id: 'edge',
+        sourceComponentId: 'source',
+        sourcePort: 'out',
+        targetComponentId: 'target',
+        targetPort: 'in',
+        routing: LinkRouting.smooth,
+        linkStyle: const LinkStyle(arrowType: ArrowType.chevron),
+      );
+    const custom = ValueKey('custom-glyph');
+    const control = ValueKey('built-in');
+    await tester.pumpWidget(
+      scene(
+        c,
+        ports: (_, node, name) {
+          if (name == 'bad') return null;
+          if (name == 'in') {
+            return const DiagramPortHandle<void, String>(
+              key: control,
+              canStart: false,
+            );
+          }
+          return const Center(
+            child: SizedBox(key: custom, width: 18, height: 12),
+          );
+        },
+      ),
+    );
+    final standard = find.descendant(
+      of: find.byKey(control),
+      matching: find.byWidgetPredicate(
+        (w) => w is SizedBox && w.width == 14 && w.height == 14,
+      ),
+    );
+    void check() {
+      final card = tester.getRect(find.byKey(const ValueKey('source')));
+      final target = tester.getRect(find.byKey(const ValueKey('target')));
+      final scale = card.width / 100;
+      final output = tester.getRect(find.byKey(custom));
+      final input = tester.getRect(standard);
+      expect(output.width, closeTo(18 * scale, 1e-6));
+      expect(output.height, closeTo(12 * scale, 1e-6));
+      expect(input.width, closeTo(14 * scale, 1e-6));
+      expect((output.center - card.centerRight).distance, lessThan(1e-6));
+      expect((input.center - target.centerLeft).distance, lessThan(1e-6));
+      final tip =
+          c.diagramToViewport(c.getLink('edge').pointAt(1)) * c.transformScale +
+          c.transformPosition;
+      expect((input.center - tip).distance, lessThan(1e-4));
+    }
+
+    check();
+    final first = await tester.startGesture(const Offset(300, 360));
+    final second = await tester.startGesture(const Offset(500, 360));
+    await first.moveTo(const Offset(350, 360));
+    await second.moveTo(const Offset(450, 360));
+    await first.moveTo(const Offset(370, 360));
+    await tester.pump();
+    expect(c.transformScale, lessThan(.9));
+    check();
+    final before = tester.getRect(standard);
+    await second.up();
+    await first.up();
+    await tester.pump();
+    check();
+    expect(
+      (tester.getRect(standard).center - before.center).distance,
+      lessThan(1e-6),
+    );
+    expect(tester.getRect(standard).width, closeTo(before.width, 1e-6));
+    c.setViewport(position: Offset.zero, scale: 2);
+    await tester.pump();
+    check();
+  });
+
+  testWidgets('a zoomed-out port still has a generous transparent touch area', (
+    tester,
+  ) async {
+    final c = graph()..setViewport(position: Offset.zero, scale: .5);
+    await tester.pumpWidget(scene(c, defaults: true));
+    final gesture = await tester.startGesture(const Offset(90, 32));
+    await gesture.moveBy(const Offset(20, 0));
+    await tester.pump();
+    await gesture.moveTo(const Offset(150, 73));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    expect(c.links.values.single.targetPort, 'in');
+  });
+
+  testWidgets(
+    'a magnified exterior glyph remains visible at the viewport edge',
+    (tester) async {
+      final c = graph()
+        ..addComponent(
+          ComponentData(
+            id: 'outside',
+            size: const Size(40, 40),
+            position: const Offset(-136, 20),
+            ports: const {'out': Alignment(5, 0)},
+          ),
+        )
+        ..setViewport(position: Offset.zero, scale: 2);
+      const key = ValueKey('exterior-glyph');
+      await tester.pumpWidget(
+        scene(
+          c,
+          cull: true,
+          ports: (_, node, name) => node.id == 'outside'
+              ? const ColoredBox(key: key, color: Color(0xff223344))
+              : null,
+        ),
+      );
+      expect(find.byKey(key), findsOneWidget);
+      expect(tester.getRect(find.byKey(key)).right, closeTo(12, 1e-6));
+    },
+  );
+
+  testWidgets('idle input ring leaves the exact connection point transparent', (
+    tester,
+  ) async {
+    final c = graph();
+    const key = ValueKey('input-handle');
+    await tester.pumpWidget(
+      scene(
+        c,
+        ports: (_, node, name) => name == 'in'
+            ? const DiagramPortHandle<void, String>(key: key, canStart: false)
+            : null,
+      ),
+    );
+    final ring =
+        tester
+                .widget<DecoratedBox>(
+                  find.descendant(
+                    of: find.byKey(key),
+                    matching: find.byType(DecoratedBox),
+                  ),
+                )
+                .decoration
+            as BoxDecoration;
+    expect(ring.border, isNotNull);
+    expect(ring.color?.a ?? 0, 0);
+    expect(ring.boxShadow ?? [], isEmpty);
+  });
+
+  testWidgets(
+    'the arrowhead is painted inside an idle input ring at every zoom',
+    (tester) async {
+      final c = graph()
+        ..connect(
+          sourceComponentId: 'source',
+          sourcePort: 'out',
+          targetComponentId: 'target',
+          targetPort: 'in',
+          routing: LinkRouting.smooth,
+          linkStyle: const LinkStyle(
+            color: Color(0xffff0000),
+            arrowType: ArrowType.chevron,
+          ),
+        );
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: scene(
+            c,
+            ports: (_, node, name) =>
+                DiagramPortHandle<void, String>(canStart: name == 'out'),
+          ),
+        ),
+      );
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      for (final scale in [.5, 1.0, 2.0]) {
+        // Keep the input centered in the image. Sample the red arrowhead just
+        // inside its last three diagram units, well inside the ring's border.
+        c.setViewport(
+          position: const Offset(100, 100) - const Offset(300, 110) * scale,
+          scale: scale,
+        );
+        await tester.pump();
+        final rgba = await tester.runAsync(() async {
+          final image = await boundary.toImage(pixelRatio: 2);
+          try {
+            final data = (await image.toByteData())!;
+            final x = ((100 - 3 * scale) * 2).floor();
+            final offset = (200 * image.width + x) * 4;
+            return [
+              data.getUint8(offset),
+              data.getUint8(offset + 1),
+              data.getUint8(offset + 2),
+            ];
+          } finally {
+            image.dispose();
+          }
+        });
+        expect(
+          rgba![0] - rgba[1],
+          greaterThan(100),
+          reason: 'at scale $scale, pixel was $rgba',
+        );
+      }
+    },
+  );
 
   testWidgets('existing edge endpoints yield hits to a new port drag', (
     tester,

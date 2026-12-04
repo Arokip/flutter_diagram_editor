@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:diagram_editor/src/model/link_style.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 /// Builds a widget centered on a named port. Returning null hides the handle.
@@ -76,7 +78,7 @@ class DiagramPortHandle<C, L> extends StatefulWidget {
   /// Accent used by the built-in marker and connection preview.
   final Color color;
 
-  /// Diameter of the built-in marker, independent of the hit area.
+  /// Diameter of the built-in marker in diagram units inside a port layer.
   final double diameter;
 
   /// Accessible description, for example "Publish task output".
@@ -337,13 +339,14 @@ class _PortGlyph extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: const Color(0xffffffff),
+          color: filled || active ? const Color(0xffffffff) : null,
           border: Border.all(color: ink, width: 2),
           boxShadow: [
-            BoxShadow(
-              color: ink.withValues(alpha: active ? .24 : .13),
-              spreadRadius: active ? 3 : 1,
-            ),
+            if (filled || active)
+              BoxShadow(
+                color: ink.withValues(alpha: active ? .24 : .13),
+                spreadRadius: active ? 3 : 1,
+              ),
           ],
         ),
         child: Center(
@@ -479,25 +482,68 @@ class _DiagramPortLayerState<C, L> extends State<DiagramPortLayer<C, L>> {
                   ? DiagramPortHandle<C, L>()
                   : builder(context, node, entry.key);
               if (handle == null) return const SizedBox.shrink();
+              final extent = widget.hitSize * widget.controller.canvasScale;
+              final touchExtent = math.max(widget.hitSize, extent);
               return Positioned.fromRect(
                 rect: Rect.fromCenter(
                   center: position,
-                  width: widget.hitSize,
-                  height: widget.hitSize,
+                  width: touchExtent,
+                  height: touchExtent,
                 ),
-                child: _PortSlot(
-                  controller: widget.controller,
-                  componentId: node.id,
-                  port: entry.key,
-                  preview: _preview,
-                  endPreview: _endPreview,
-                  child: handle,
+                child: _PortTouchArea(
+                  child: SizedBox.square(
+                    dimension: extent,
+                    child: FittedBox(
+                      fit: BoxFit.fill,
+                      child: SizedBox.square(
+                        dimension: widget.hitSize,
+                        child: _PortSlot(
+                          controller: widget.controller,
+                          componentId: node.id,
+                          port: entry.key,
+                          preview: _preview,
+                          endPreview: _endPreview,
+                          child: handle,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               );
             },
           ),
     ],
   );
+}
+
+// Keep the handle in diagram coordinates while offering touch slop at low
+// zoom. Custom controls receive ordinary local events and keep their layout.
+class _PortTouchArea extends SingleChildRenderObjectWidget {
+  const _PortTouchArea({required super.child});
+
+  @override
+  RenderPositionedBox createRenderObject(BuildContext context) =>
+      _RenderPortTouchArea();
+}
+
+class _RenderPortTouchArea extends RenderPositionedBox {
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final box = child!;
+    final offset = (box.parentData! as BoxParentData).offset;
+    final bounds = offset & box.size;
+    if (bounds.contains(position)) {
+      return super.hitTestChildren(result, position: position);
+    }
+    // Outside the glyph, ask its center whether it accepts input. Preserve
+    // the actual paint transform so pointer positions and drags stay exact.
+    return result.addWithPaintOffset(
+      offset: offset,
+      position: position,
+      hitTest: (result, _) =>
+          box.hitTest(result, position: box.size.center(Offset.zero)),
+    );
+  }
 }
 
 class _PortSlot extends InheritedWidget {

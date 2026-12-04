@@ -15,6 +15,12 @@ Store component origins, sizes and port anchors in diagram coordinates. Flutter 
 
 Use a `LayoutBuilder` around the editing surface to obtain its size after toolbars and side panels take their space. Independent editors can display the same graph with their own zoom, selection and keyboard focus.
 
+## Wheel and trackpad zoom
+
+On the web, vertical two-finger scrolling and mouse-wheel scrolling zoom around the pointer. The amount is proportional to the distance scrolled. A pinch uses the browser's scale factor. Both update the committed viewport immediately, including when the pointer is over a node. Set `CanvasConfig.mouseScrollSpeed` to adjust wheel sensitivity. At the default of 0.8, scrolling 100 logical pixels down multiplies the scale by 0.8. Scrolling the same distance up reverses it. Both inputs honor `minScale`, `maxScale` and `enableZoom`.
+
+Native trackpad pan and pinch use the live canvas transform and commit the camera when the gesture ends.
+
 ## Editing commands and persistence
 
 A controller publishes graph structure changes to views. Individual components and links also notify their own listeners. For autosave, subscribe to `controller.documentChanges` once. Remove that listener and cancel any outstanding debounce timer before disposal. Serialize the document with codecs for your custom data. If storage writes can overlap, serialize writes or use revision checks so a slower, older write cannot replace a newer save.

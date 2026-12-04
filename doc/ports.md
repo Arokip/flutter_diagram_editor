@@ -19,7 +19,7 @@ final diagram = DiagramController<void, void>(
   ));
 ```
 
-Set `showPorts: true` on a `DiagramEditor` to display and connect its named anchors. The default glyph is a 14-pixel ring centered on the anchor, so a boundary port sits halfway across the edge of its card. The default touch area measures 36 × 36 logical pixels. A committed zoom preserves that touch area. The handle can receive input over an existing edge as well as over empty canvas.
+Set `showPorts: true` on a `DiagramEditor` to display and connect its named anchors. The default glyph is a ring 14 diagram units wide, centered on the anchor. Use `Alignment.centerLeft`, `Alignment.centerRight`, `Alignment.topCenter` or `Alignment.bottomCenter` to place half of the ring on each side of the card boundary. Both built-in and custom port widgets scale continuously with their node during a pinch and keep that size on release. The editor gives the builder a square measuring `portHitSize` diagram units per side (36 by default). At low zoom an invisible touch area keeps its committed width and height at least that many logical pixels. An idle input-only ring has a transparent center so the tip of a link with zero target gap is visible where it arrives. The handle can receive input over an existing edge as well as over empty canvas.
 
 For a port entirely outside its card, use a Flutter alignment beyond the normal range. On a 100-unit-wide card, `Alignment(1.4, 0)` puts the anchor 20 diagram units to the right of the card. The endpoint, handle and hit area follow the same anchor when the card moves or resizes. Viewport culling accounts for the port even when its card is offscreen.
 

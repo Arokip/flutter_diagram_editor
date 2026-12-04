@@ -4,7 +4,7 @@ Build interactive diagram editors with Flutter widgets as nodes. Connect nodes o
 
 [Try the gallery](https://arokip.github.io/fdl_demo_app/) · [Gallery source](https://github.com/Arokip/fdl_demo_app) · [API reference](https://pub.dev/documentation/diagram_editor/latest/) · [Migration guide](MIGRATION.md) · [Extending the editor](doc/design.md)
 
-<img src="https://raw.githubusercontent.com/Arokip/flutter_diagram_editor/master/doc/images/workflow.png" alt="Publication workflow with six stages, external ports and editable curved connections" width="900">
+<img src="https://raw.githubusercontent.com/Arokip/flutter_diagram_editor/master/doc/images/workflow.png" alt="Publication workflow with six stages, edge-centered ports and editable curved connections" width="900">
 
 ## Start with two nodes
 

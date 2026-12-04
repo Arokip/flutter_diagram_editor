@@ -120,9 +120,9 @@ class DiagramEditor<C, L> extends StatefulWidget {
   /// and nodes, in node stacking order, below the canvas foreground.
   final DiagramPortBuilder<C>? portBuilder;
 
-  /// Width and height of each port's touch area in logical viewport pixels.
-  /// A committed zoom preserves this size. The glyph is centered on the exact
-  /// connection anchor, including when its alignment lies outside the node.
+  /// Width and height of the port builder's square in diagram units.
+  /// The port scales around its connection anchor with the node. At low zoom,
+  /// its touch area retains at least this many logical pixels after zooming.
   final double portHitSize;
 
   /// Builds the visual representation of each component.
@@ -524,6 +524,10 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
           repaintKey: _repaintKey,
           cullOffscreen: widget.cullOffscreen,
           cullMargin: widget.cullMargin,
+          prioritizeMultitouch:
+              widget.enableDefaultPanZoom &&
+              (widget.controller.canvasConfig.enablePan ||
+                  widget.controller.canvasConfig.enableZoom),
           showPorts: widget.showPorts || widget.portBuilder != null,
           portBuilder: widget.portBuilder,
           portHitSize: widget.portHitSize,

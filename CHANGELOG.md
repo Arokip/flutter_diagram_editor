@@ -1,5 +1,6 @@
 # 2.0.0
 
+- Port widgets scale with their nodes throughout pinch gestures. Input rings reveal the arrow tip at the anchor, and high-resolution scroll zoom follows the actual pointer delta.
 - Added draggable outboard ports, curved connectors, rounded bends, style controls, and a shared geometry for arrows, labels and pointer hits.
 - Added self-contained subgraph export, corrected nested selection commands and bounded grid rendering at extreme zoom levels.
 - Added independent views of one diagram, a minimap, default node dragging, optional selection, keyboard editing, clipboard and undo/redo.

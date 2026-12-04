@@ -18,8 +18,6 @@ class _WorkflowExampleState extends State<WorkflowExample> {
     arrowType: ArrowType.chevron,
     lineWidth: 2,
     arrowSize: 8,
-    sourceGap: 6,
-    targetGap: 8,
   );
   final diagram = DiagramController<String, void>(
     connectionValidator: (source, from, target, to) =>
@@ -54,7 +52,7 @@ class _WorkflowExampleState extends State<WorkflowExample> {
       position: position,
       size: const Size(116, 56),
       data: 'Step ${next++}',
-      ports: const {'in': Alignment(-1.08, 0), 'out': Alignment(1.08, 0)},
+      ports: const {'in': Alignment.centerLeft, 'out': Alignment.centerRight},
     ),
   );
 

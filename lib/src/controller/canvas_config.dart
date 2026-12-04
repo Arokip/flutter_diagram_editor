@@ -59,7 +59,8 @@ class CanvasConfig {
   /// Maximum allowed scale. Defaults to 8.0.
   final double maxScale;
 
-  /// Speed of mouse wheel zoom. Defaults to 0.8.
+  /// Scale multiplier per 100 logical pixels of downward wheel scrolling.
+  /// Upward scrolling applies the reciprocal. Defaults to 0.8.
   final double mouseScrollSpeed;
 
   /// Canvas background color. Defaults to white.

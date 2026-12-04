@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
 import 'package:flutter/gestures.dart';
@@ -44,22 +46,28 @@ extension DefaultCanvasBehaviors<C, L> on DiagramController<C, L> {
     setViewport(position: position, scale: scale);
   }
 
-  /// Zooms about the pointer location for vertical mouse-wheel scrolling.
+  /// Zooms around the pointer using the scroll distance or the browser's
+  /// relative pinch scale. Small trackpad events compose across a gesture.
   void handleCanvasPointerSignal(PointerSignalEvent event) {
-    if (!canvasConfig.enableZoom ||
-        event is! PointerScrollEvent ||
-        event.scrollDelta.dy == 0) {
+    if (!canvasConfig.enableZoom) return;
+    final double factor;
+    if (event is PointerScrollEvent) {
+      final delta = event.scrollDelta.dy;
+      if (!delta.isFinite || delta == 0) return;
+      factor = math.pow(mouseScrollSpeed, delta / 100).toDouble();
+    } else if (event is PointerScaleEvent &&
+        event.scale.isFinite &&
+        event.scale > 0) {
+      factor = event.scale;
+    } else {
       return;
     }
-    final factor = event.scrollDelta.dy < 0
-        ? (1 / mouseScrollSpeed)
-        : mouseScrollSpeed;
-    final scale = keepScaleInBounds(factor, canvasScale);
-    if (scale == 1) return;
-    final focalPoint = event.localPosition - canvasPosition;
+    final nextScale = (canvasScale * factor).clamp(minScale, maxScale);
+    if (nextScale == canvasScale) return;
+    final focus = event.localPosition;
     setViewport(
-      position: canvasPosition + focalPoint * (1 - scale),
-      scale: canvasScale * scale,
+      position: focus - (focus - canvasPosition) * (nextScale / canvasScale),
+      scale: nextScale,
     );
   }
 

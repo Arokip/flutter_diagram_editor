@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:diagram_editor/src/controller/diagram_controller.dart';
 import 'package:diagram_editor/src/model/component_data.dart';
 import 'package:diagram_editor/src/model/link_data.dart';
@@ -16,6 +18,7 @@ class DiagramCanvas<C, L> extends StatelessWidget {
     required this.repaintKey,
     required this.cullOffscreen,
     required this.cullMargin,
+    this.prioritizeMultitouch = true,
     this.showPorts = false,
     this.portBuilder,
     this.portHitSize = 36,
@@ -78,6 +81,7 @@ class DiagramCanvas<C, L> extends StatelessWidget {
   final GlobalKey repaintKey;
   final bool cullOffscreen;
   final double cullMargin;
+  final bool prioritizeMultitouch;
   final bool showPorts;
   final DiagramPortBuilder<C>? portBuilder;
   final double portHitSize;
@@ -188,28 +192,45 @@ class DiagramCanvas<C, L> extends StatelessWidget {
             onLongPressMoveUpdate: onCanvasLongPressMoveUpdate,
             onLongPressEnd: onCanvasLongPressEnd,
             onLongPressUp: onCanvasLongPressUp,
-            onScaleStart: onCanvasScaleStart,
-            onScaleUpdate: onCanvasScaleUpdate,
-            onScaleEnd: onCanvasScaleEnd,
-            child: ColoredBox(
-              color: controller.canvasColor,
-              child: ClipRect(
-                child: ValueListenableBuilder<Matrix4>(
-                  valueListenable: controller.viewportTransform,
-                  builder: (context, transform, child) =>
-                      Transform(transform: transform, child: child),
-                  child: cullOffscreen
-                      ? _CulledScene(
-                          controller: controller,
-                          margin: cullMargin,
-                          portHitSize: showPorts ? portHitSize : 0,
-                          buildScene: _buildStack,
-                        )
-                      : _buildStack(
-                          context,
-                          controller.componentsSorted,
-                          controller.links.values,
-                        ),
+            child: RawGestureDetector(
+              gestures: {
+                if (onCanvasScaleStart != null ||
+                    onCanvasScaleUpdate != null ||
+                    onCanvasScaleEnd != null)
+                  _CanvasScaleRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        _CanvasScaleRecognizer
+                      >(_CanvasScaleRecognizer.new, (recognizer) {
+                        recognizer
+                          ..prioritizeMultitouch = prioritizeMultitouch
+                          ..gestureSettings = MediaQuery.maybeGestureSettingsOf(
+                            context,
+                          )
+                          ..onStart = onCanvasScaleStart
+                          ..onUpdate = onCanvasScaleUpdate
+                          ..onEnd = onCanvasScaleEnd;
+                      }),
+              },
+              child: ColoredBox(
+                color: controller.canvasColor,
+                child: ClipRect(
+                  child: ValueListenableBuilder<Matrix4>(
+                    valueListenable: controller.viewportTransform,
+                    builder: (context, transform, child) =>
+                        Transform(transform: transform, child: child),
+                    child: cullOffscreen
+                        ? _CulledScene(
+                            controller: controller,
+                            margin: cullMargin,
+                            portHitSize: showPorts ? portHitSize : 0,
+                            buildScene: _buildStack,
+                          )
+                        : _buildStack(
+                            context,
+                            controller.componentsSorted,
+                            controller.links.values,
+                          ),
+                  ),
                 ),
               ),
             ),
@@ -331,6 +352,27 @@ class DiagramCanvas<C, L> extends StatelessWidget {
   }
 }
 
+// Nodes, links and ports receive the pointer first in Flutter's hit path.
+// Claim navigation when the second finger lands, before an item's drag
+// reaches its slop threshold. One finger follows normal arena precedence.
+class _CanvasScaleRecognizer extends ScaleGestureRecognizer {
+  _CanvasScaleRecognizer() : super(dragStartBehavior: DragStartBehavior.start);
+
+  bool prioritizeMultitouch = true;
+
+  @override
+  void handleEvent(PointerEvent event) {
+    super.handleEvent(event);
+    if (prioritizeMultitouch &&
+        (event is PointerPanZoomStartEvent ||
+            event is PointerDownEvent &&
+                event.kind == PointerDeviceKind.touch &&
+                pointerCount >= 2)) {
+      resolve(GestureDisposition.accepted);
+    }
+  }
+}
+
 /// Recomputes the visible subset when geometry changes or the camera nears
 /// the edge of the previously built region during a live pan or zoom.
 class _CulledScene<C, L> extends StatefulWidget {
@@ -394,7 +436,7 @@ class _CulledSceneState<C, L> extends State<_CulledScene<C, L>> {
 
   List<ComponentData<C>> _nodesIn(Rect bounds) {
     final hitBounds = bounds.inflate(
-      widget.portHitSize / (2 * widget.controller.canvasScale),
+      widget.portHitSize / (2 * math.min(1, widget.controller.canvasScale)),
     );
     return widget.controller.componentsSorted.where((node) {
       if (bounds.overlaps(node.position & node.size)) return true;

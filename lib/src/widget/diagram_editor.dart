@@ -236,6 +236,21 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
   late GlobalKey _repaintKey;
   DiagramEditing<C, L>? _dragEditing;
   DiagramEditing<C, L>? _linkEditing;
+  final _activePointers = <int>{};
+
+  void _pointerStarted(PointerEvent event) =>
+      _activePointers.add(event.pointer);
+
+  void _pointerEnded(PointerEvent event) {
+    if (!_activePointers.remove(event.pointer) || _activePointers.isNotEmpty) {
+      return;
+    }
+    // A culled or removed node, link or joint loses its recognizer before
+    // onScaleEnd. The editor still receives the end of the pointer sequence.
+    _endDrag();
+    _endLinkEdit();
+  }
+
   void _startLinkEdit() {
     _endLinkEdit();
     _linkEditing = widget.editing?..beginTransaction();
@@ -466,7 +481,7 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
+    final canvas = ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
         return DiagramCanvas<C, L>(
@@ -590,6 +605,14 @@ class _DiagramEditorState<C, L> extends State<DiagramEditor<C, L>> {
               : widget.onLinkJointScaleEnd,
         );
       },
+    );
+    return Listener(
+      onPointerDown: _pointerStarted,
+      onPointerPanZoomStart: _pointerStarted,
+      onPointerUp: _pointerEnded,
+      onPointerCancel: _pointerEnded,
+      onPointerPanZoomEnd: _pointerEnded,
+      child: canvas,
     );
   }
 }

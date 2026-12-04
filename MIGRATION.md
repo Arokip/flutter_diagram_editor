@@ -13,7 +13,7 @@ document.dispose();
 
 Use the actual generic types and codecs when old files contain application data. The importer accepts the built-in graph formats produced by 1.0 and 0.2.3. It reads legacy numeric style enums and derives connection indexes from the edges. Custom encodings and application-specific payload changes belong in your codecs. Old child-node ports can continue to be ordinary child nodes. Convert them to named ports only when your application can identify their semantics.
 
-A failed replacement preserves the previous document. Handle `FormatException` to show an import error. Merge mode requires disjoint node and link IDs. Choose replacement explicitly when reopening a file. Avoid clearing the active controller before loading.
+A failed replacement preserves the previous document. Handle `FormatException` to show an import error. Merge mode requires disjoint node and link IDs. Choose replacement explicitly when reopening a file. Avoid clearing the active controller before loading. If connection rules have changed since saving, you can reopen previously accepted edges with `validateConnections: false`. Port references, endpoints and hierarchy still undergo validation.
 
 ## From 1.x
 

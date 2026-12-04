@@ -3,6 +3,33 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('undo a move after changing data used by a connection rule', () {
+    final c =
+        DiagramController<String, void>(
+            connectionValidator: (s, _, t, _) => s.data == 'enabled',
+            componentDataCodec: JsonCodec(
+              encode: (x) => {'v': x},
+              decode: (x) => x['v'] as String,
+            ),
+          )
+          ..addComponent(ComponentData(id: 'a', data: 'enabled'))
+          ..addComponent(ComponentData(id: 'b'))
+          ..connect(sourceComponentId: 'a', targetComponentId: 'b');
+    final e = DiagramEditing(c);
+    c
+      ..setComponentData('a', 'disabled')
+      ..setComponentPosition('b', const Offset(100, 50));
+    e.undo();
+    expect(c.getComponent('b').position, Offset.zero);
+    expect(c.links, hasLength(1));
+    expect(
+      () => c.deserialize(c.serialize(), mode: DiagramImportMode.replace),
+      throwsFormatException,
+    );
+    e.dispose();
+    c.dispose();
+  });
+
   test(
     'a drag and its descendants undo together without moving the camera',
     () {

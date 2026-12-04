@@ -82,6 +82,48 @@ void main() {
     },
   );
 
+  test('opposing ports leave both node bodies clear on a backwards edge', () {
+    final c = DiagramController<void, void>()
+      ..addComponent(
+        ComponentData(
+          id: 's',
+          position: const Offset(50, 0),
+          size: const Size(100, 50),
+          ports: const {'out': Alignment.centerRight},
+        ),
+      )
+      ..addComponent(
+        ComponentData(
+          id: 't',
+          position: const Offset(0, 100),
+          size: const Size(100, 50),
+          ports: const {'in': Alignment.centerLeft},
+        ),
+      )
+      ..connect(
+        id: 'e',
+        sourceComponentId: 's',
+        targetComponentId: 't',
+        sourcePort: 'out',
+        targetPort: 'in',
+        routing: LinkRouting.orthogonal,
+      );
+    final route = c.getLink('e').routedPoints;
+    expect(route[1].dx, greaterThan(150));
+    expect(route[route.length - 2].dx, lessThan(0));
+    for (var i = 1; i < route.length; i++) {
+      final mid = (route[i - 1] + route[i]) / 2;
+      expect(c.determineLinkSegmentIndex('e', mid), 1);
+      expect(
+        route[i].dx == route[i - 1].dx || route[i].dy == route[i - 1].dy,
+        isTrue,
+      );
+    }
+    c.deserialize(c.serialize(), mode: DiagramImportMode.replace);
+    expect(c.getLink('e').routedPoints, route);
+    c.dispose();
+  });
+
   test('direct joint edits realign border anchors before observers run', () {
     final c = graph()
       ..connect(id: 'l', sourceComponentId: 'a', targetComponentId: 'b');

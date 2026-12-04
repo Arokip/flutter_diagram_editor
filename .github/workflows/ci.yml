@@ -9,6 +9,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         flutter: ['3.41.9', '3.50.1']
     steps:
@@ -18,7 +19,7 @@ jobs:
           flutter-version: ${{ matrix.flutter }}
           cache: true
       - run: flutter pub get
-      - run: dart format --output=none --set-exit-if-changed lib example test
+      - run: dart format --output=none --set-exit-if-changed lib example test tool
       - run: flutter analyze
       - run: flutter test
       - run: dart run tool/check_docs.dart

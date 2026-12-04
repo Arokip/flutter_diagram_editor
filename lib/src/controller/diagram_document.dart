@@ -75,6 +75,18 @@ class _DiagramDocument<C, L> {
     _nodeListeners[node.id] = onNode;
   }
 
+  (Rect, Rect)? _portBounds(LinkData<L> edge) {
+    if (edge.routing != LinkRouting.orthogonal ||
+        edge.sourcePort == null ||
+        edge.targetPort == null ||
+        edge.sourceComponentId == edge.targetComponentId) {
+      return null;
+    }
+    final source = components[edge.sourceComponentId]!;
+    final target = components[edge.targetComponentId]!;
+    return (source.position & source.size, target.position & target.size);
+  }
+
   void attachLink(LinkData<L> edge) {
     if (edge.sourceComponentId == edge.targetComponentId) {
       final node = components[edge.sourceComponentId]!;
@@ -82,6 +94,13 @@ class _DiagramDocument<C, L> {
         edge.linkPoints.first,
         edge.linkPoints.last,
         loopBounds: node.position & node.size,
+      );
+    }
+    if (_portBounds(edge) case final bounds?) {
+      edge.setEndpoints(
+        edge.linkPoints.first,
+        edge.linkPoints.last,
+        portBounds: bounds,
       );
     }
     links[edge.id] = edge;
@@ -159,6 +178,7 @@ class _DiagramDocument<C, L> {
     edge.setEndpoints(
       endpoint(source, edge.sourcePort, sourceAim),
       endpoint(target, edge.targetPort, targetAim),
+      portBounds: _portBounds(edge),
       loopBounds: loop ? source.position & source.size : null,
     );
   }

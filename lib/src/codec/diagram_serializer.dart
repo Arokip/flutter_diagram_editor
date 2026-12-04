@@ -31,7 +31,10 @@ class DiagramSerializer<C, L> {
   }
 
   /// Validates a complete graph before returning any application-visible data.
-  DiagramData<C, L> deserialize(String json) {
+  DiagramData<C, L> deserialize(
+    String json, {
+    bool validateConnections = true,
+  }) {
     final Object? doc;
     try {
       doc = jsonDecode(json);
@@ -112,7 +115,8 @@ class DiagramSerializer<C, L> {
         throw FormatException('Unknown port on link ${link.id}');
       }
       final validator = connectionValidator;
-      if (validator != null &&
+      if (validateConnections &&
+          validator != null &&
           !_read(
             'links[$i]',
             () => validator(source, link.sourcePort, target, link.targetPort),

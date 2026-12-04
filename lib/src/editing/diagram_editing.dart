@@ -120,7 +120,11 @@ class DiagramEditing<C, L> extends ChangeNotifier {
   void _restore(List<String> from, List<String> to) {
     _restoring = true;
     try {
-      controller.deserialize(from.last, mode: DiagramImportMode.replace);
+      controller.deserialize(
+        from.last,
+        mode: DiagramImportMode.replace,
+        validateConnections: false,
+      );
       to.add(_current!);
       _current = from.removeLast();
       _selection.removeWhere((id) => !controller.componentExists(id));

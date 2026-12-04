@@ -630,11 +630,17 @@ class DiagramController<C, L> with ChangeNotifier {
 
   /// Validates a complete document and atomically applies it to all views.
   /// Merge rejects ID collisions. Replace keeps the existing viewport.
+  /// Set [validateConnections] to false to restore previously accepted edges
+  /// after application rules change. Structural checks always run.
   void deserialize(
     String json, {
     DiagramImportMode mode = DiagramImportMode.merge,
+    bool validateConnections = true,
   }) {
-    final graph = _document.serializer.deserialize(json);
+    final graph = _document.serializer.deserialize(
+      json,
+      validateConnections: validateConnections,
+    );
     if (mode == DiagramImportMode.merge &&
         (graph.components.any((c) => componentExists(c.id)) ||
             graph.links.any((l) => linkExists(l.id)))) {
